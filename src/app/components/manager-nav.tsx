@@ -83,6 +83,9 @@ export function ManagerNav({
               <SidebarLink href="/dashboard/tips" icon="tips">
                 Propinas
               </SidebarLink>
+              <SidebarLink href="/dashboard/payroll" icon="payroll">
+                Nómina
+              </SidebarLink>
             </div>
           ) : null}
 

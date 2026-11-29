@@ -3,7 +3,7 @@ export interface DateRange {
   end: string;
 }
 
-function isValidBusinessDate(value: string): boolean {
+export function isValidBusinessDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
   }
@@ -24,6 +24,10 @@ export function requireBusinessDate(value: string): string {
   }
 
   return value;
+}
+
+export function isValidPayrollPaymentDate(value: unknown, today: string): value is string {
+  return typeof value === "string" && isValidBusinessDate(value) && value <= today;
 }
 
 export function todayInPanama(now = new Date()): string {

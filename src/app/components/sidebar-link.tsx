@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   FileText,
   HandCoins,
+  BriefcaseBusiness,
   History,
   LayoutDashboard,
   ReceiptText,
@@ -24,6 +25,7 @@ const icons = {
   reports: ChartNoAxesCombined,
   quotations: FileText,
   tips: HandCoins,
+  payroll: BriefcaseBusiness,
   users: Users,
   audit: History,
 };

@@ -6,7 +6,8 @@ pedidos.
 
 El MVP gerencial incluye autenticación privada, cierres diarios auditables,
 registro de gastos, directorio de proveedores, facturas con pagos parciales y
-reportes por período. Los reportes separan ventas, gastos incurridos, pagos y
+reportes por período, además de nómina con colaboradores, horas extra y
+descuentos automáticos. Los reportes separan ventas, gastos incurridos, pagos y
 obligaciones; no calculan utilidad neta.
 
 ## Resumen financiero
@@ -18,6 +19,8 @@ El Dashboard muestra por mes o año:
 - **Gastos del período:** gastos pagados, agrupados por fecha del gasto.
 - **Saldo total con gastos:** saldo sin gastos menos los gastos del período;
   puede ser negativo y no representa utilidad neta.
+- **Nómina pagada:** suma de pagos netos de nóminas pagadas según su fecha real
+  de pago en el período. Se informa aparte y no se resta automáticamente del saldo.
 - **Pagos pendientes y vencidos:** saldos actuales de facturas de proveedores,
   independientes del rango seleccionado y del saldo del período.
 
@@ -25,6 +28,11 @@ Los gastos reducen el saldo del período, pero no modifican cierres diarios. Las
 salidas de caja registradas dentro de un cierre sí reducen el efectivo y el
 Reporte Z de ese cierre. Los pagos de facturas reducen el saldo por pagar y no
 se registran de nuevo como gastos.
+Las nóminas sin fecha real de pago no aparecen en los totales por período.
+No se admiten pagos nuevos para un colaborador y fecha real ya registrados;
+ni para una quincena trabajada ya pagada, aun con otra fecha de pago.
+Los importes se corrigen desde el historial y quedan auditados. Los duplicados
+anteriores se señalan para su revisión sin modificarlos automáticamente.
 
 ## Desarrollo local
 
@@ -55,6 +63,11 @@ accesible desde el servidor de desarrollo.
 
 Scripts disponibles: `npm run dev`, `npm run build`, `npm run lint`,
 `npm run typecheck` y `npm run admin:create`.
+
+Para verificar los totales de nómina con MySQL/MariaDB, usa tablas temporales
+aisladas con `$env:PAYROLL_TEST_DB='1'` y luego ejecuta
+`node --env-file=.env --experimental-strip-types --test tests\payroll-report.test.mjs`
+en PowerShell. La cuenta debe tener permiso para crear tablas temporales.
 
 ## Documentación
 

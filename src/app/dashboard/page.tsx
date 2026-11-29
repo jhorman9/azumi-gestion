@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import {
   ChartNoAxesCombined,
+  BriefcaseBusiness,
   CircleAlert,
   CircleDollarSign,
   ReceiptText,
@@ -25,6 +26,7 @@ import {
   getFinanceTrend,
 } from "@/lib/finance/report";
 import { requirePermission } from "@/lib/auth/roles";
+import { getPayrollPaidTotal } from "@/lib/payroll/report";
 
 export const instant = false;
 
@@ -68,9 +70,10 @@ export default async function DashboardPage({
         ? currentRange
         : businessMonthRange(month);
   const pool = getDbPool();
-  const [summary, trend] = await Promise.all([
+  const [summary, trend, payrollPaid] = await Promise.all([
     getFinanceSummary(pool, range),
     getFinanceTrend(pool, range, period === "year" ? "month" : "day"),
+    getPayrollPaidTotal(pool, range),
   ]);
 
   return (
@@ -169,6 +172,13 @@ export default async function DashboardPage({
             label="Saldo total con gastos"
             tone={summary.salesAfterExpenses.startsWith("-") ? "red" : "green"}
             value={formatMoney(summary.salesAfterExpenses)}
+          />
+          <MetricCard
+            hint="Pagos netos con fecha real; no se restan del saldo automáticamente"
+            icon={BriefcaseBusiness}
+            label="Nómina pagada"
+            tone="violet"
+            value={formatMoney(payrollPaid)}
           />
           <MetricCard
             hint="Saldo actual de facturas con deuda; no depende del período"

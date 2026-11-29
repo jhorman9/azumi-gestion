@@ -8,7 +8,7 @@ operación.
 
 El Mini CRM es una aplicación privada para la administración financiera diaria
 del restaurante. Centraliza cierres de caja, gastos, proveedores, cuentas por
-pagar, propinas, informes y auditoría.
+pagar, nómina, propinas, informes y auditoría.
 
 No sustituye el POS, no procesa pedidos y no sincroniza automáticamente datos
 con el POS ni con la web pública del menú. El sistema administra una sola
@@ -44,6 +44,9 @@ comprueba el correo, la contraseña y que el usuario siga activo.
 
 Presenta los indicadores del período seleccionado:
 
+- **Nómina pagada:** pagos netos de nóminas pagadas según su fecha real de
+  pago dentro del mes o año seleccionado. Se muestra por separado y no se
+  resta automáticamente del saldo, para no duplicar gastos.
 - **Reporte Z neto − gastos del período:** suma del Reporte Z neto de cierres
   confirmados o corregidos, menos todos los gastos pagados por fecha del gasto.
   Puede ser negativo; ese valor registra una pérdida.
@@ -128,6 +131,65 @@ total y la cantidad de gastos pagados que se restarán del resumen por fecha del
 gasto. Los gastos anulados no se incluyen.
 
 La lista está paginada.
+
+### Nómina — `/dashboard/payroll`
+
+Mantiene el directorio de colaboradores y permite calcular y pagar nóminas por
+períodos quincenales o personalizados.
+
+1. Registra el nombre, cargo, valor hora y porcentajes predeterminados del
+   colaborador.
+2. Selecciona el periodo y la forma de pago.
+3. Marca los colaboradores incluidos. Los días trabajados y las horas por día
+   calculan las horas ordinarias; los porcentajes de hora extra recalculan
+   automáticamente el valor extra y su importe.
+4. Los descuentos educativo y de seguro social se calculan sobre el salario
+   bruto usando los porcentajes configurados. Las demás deducciones se pueden
+   ingresar manualmente.
+5. El sistema muestra el salario neto por colaborador y los totales generales.
+   Puedes guardar un borrador, pagar directamente o marcar después un borrador
+   como pagado. Al registrar el pago, indica la fecha real: por defecto se
+   propone el día actual en Panamá, pero puede modificarse a una fecha anterior.
+   No se permiten fechas futuras.
+
+Los valores se guardan como una instantánea al crear el periodo, de modo que
+los cambios posteriores en el colaborador no alteren nóminas anteriores. Los
+pagos, correcciones de fecha y anulaciones quedan registrados en auditoría.
+No se permite pagar dos nóminas al mismo colaborador que incluyan una misma
+quincena trabajada, aunque las fechas reales de pago sean diferentes. Las
+quincenas son del 1 al 15 y del 16 al último día del mes. Un período parcial
+ocupa su quincena completa y uno que abarque varias quincenas ocupa todas.
+La comprobación incluye pagos históricos sin fecha real conocida; se realiza
+al pagar directamente o marcar un borrador como pagado. Corregir importes o
+la fecha de una nómina existente no crea otro pago ni vuelve a validar el
+período. Las coincidencias históricas se muestran para revisión, sin cambios
+automáticos.
+No se permite pagar dos veces al mismo colaborador en la misma fecha real:
+la validación se aplica al pagar directamente, pagar un borrador o cambiar la
+fecha. Los borradores y las nóminas anuladas no bloquean otros pagos. La
+operación completa se rechaza si algún colaborador entra en conflicto.
+En el historial, abre **Ver colaboradores y corregir importes** para editar
+los conceptos de cada colaborador de un borrador o una nómina pagada. El neto
+se recalcula, se exige un motivo y la corrección queda auditada; las nóminas
+anuladas no se pueden editar. Las correcciones no efectúan transferencias.
+Los duplicados históricos se muestran para revisión y no se cambian
+automáticamente. Una fecha desconocida no participa en la comparación por
+fecha real hasta que se registre, pero sí en la comparación por quincena.
+Para que la protección frente a solicitudes simultáneas sea efectiva, todos
+los procesos que paguen o cambien una fecha deben utilizar las rutas de nómina,
+que bloquean los colaboradores dentro de la transacción; las escrituras SQL
+directas no aplican esta regla.
+La fecha y hora de registro se conservan separadas de la fecha real de pago.
+El historial permite filtrar por fecha real de pago y consultar todas las
+páginas de resultados. También permite combinar una fecha exacta o rango con
+un colaborador, consultar el total pagado a todos y el desglose por colaborador.
+El total anual muestra el año actual para todos y no cambia con los filtros.
+Los totales suman pagos netos de nóminas pagadas; excluyen borradores,
+anulaciones y nóminas sin fecha real de pago. Las nóminas anteriores a esta función no tienen fecha
+real conocida: usa **Registrar fecha de pago** para introducirla sin cambiar la
+fecha de registro original. La fecha real de una nómina pagada también puede
+corregirse; las nóminas anuladas conservan su fecha real si ya se había indicado.
+La fecha ingresada es una declaración del usuario, no un comprobante de pago.
 
 ### Proveedores — `/dashboard/suppliers`
 
