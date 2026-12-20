@@ -112,3 +112,12 @@ El usuario confirmó que su plan de Hostinger ofrece Node.js 22.x. Next.js
 16.4.6 requiere Node.js 20.9 o posterior, así que 22.x cumple ese requisito.
 Antes de desplegar, verifica que el plan permita Next.js SSR, la versión de
 MySQL/MariaDB y los límites de recursos.
+
+## Despliegue de pruebas independiente
+
+Configura APP_ORIGIN con el origen HTTPS de la aplicación de pruebas, sin ruta.
+En el sitio principal se mantiene el origen predeterminado https://admin.azumipty.com.
+Las compilaciones de producción rechazan otros hosts antes de iniciar sesión.
+Usa un sitio independiente con DB_NAME y DB_USER terminados en _azumiprev,
+contraseña propia y SESSION_SECRET independiente. No reutilices el entorno
+automático de un PR si comparte las variables de la aplicación principal.

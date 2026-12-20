@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isPreview } from "@/lib/security/origin";
 import mysql, { type Pool } from "mysql2/promise";
 
 declare global {
@@ -20,6 +21,15 @@ function createPool(): Pool {
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("DB_PORT must be an integer between 1 and 65535.");
+  }
+
+  const preview = isPreview();
+  if (
+    process.env.NODE_ENV === "production" &&
+    (preview !== DB_NAME.endsWith("_azumiprev") ||
+      preview !== DB_USER.endsWith("_azumiprev"))
+  ) {
+    throw new Error("The configured database does not match the deployment.");
   }
 
   return mysql.createPool({
