@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createHmac, randomBytes } from "node:crypto";
-import type { RowDataPacket } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import type { PoolConnection } from "mysql2/promise";
 import { cookies } from "next/headers";
 import { getDbPool } from "@/lib/db";
 
@@ -45,7 +46,10 @@ export function hashAccountIdentifier(email: string): Buffer {
   return digest(email.trim().toLowerCase());
 }
 
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(
+  userId: string,
+  verifiedHash: string,
+): Promise<boolean> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + sessionLifetimeSeconds * 1000);
   const pool = getDbPool();
@@ -55,11 +59,15 @@ export async function createSession(userId: string): Promise<void> {
      WHERE expires_at <= UTC_TIMESTAMP(3)
      LIMIT 100`,
   );
-  await pool.execute(
+  // A reset may finish while the login request is verifying the old password.
+  const [insert] = await pool.execute<ResultSetHeader>(
     `INSERT INTO auth_sessions (user_id, token_hash, expires_at, created_at)
-     VALUES (?, ?, ?, UTC_TIMESTAMP(3))`,
-    [userId, digest(token), formatUtcDateTime(expiresAt)],
+     SELECT id, ?, ?, UTC_TIMESTAMP(3) FROM users
+     WHERE id = ? AND BINARY password_hash = ? AND is_active = 1
+       AND user_role IN ('admin','manager') FOR UPDATE`,
+    [digest(token), formatUtcDateTime(expiresAt), userId, verifiedHash],
   );
+  if (!insert.affectedRows) return false;
 
   const cookieStore = await cookies();
   cookieStore.set(cookieName(), token, {
@@ -69,6 +77,7 @@ export async function createSession(userId: string): Promise<void> {
     path: "/",
     expires: expiresAt,
   });
+  return true;
 }
 
 interface SessionRow extends RowDataPacket {
@@ -78,7 +87,9 @@ interface SessionRow extends RowDataPacket {
   user_role: UserRole;
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+export async function getCurrentUser(
+  connection?: PoolConnection,
+): Promise<SessionUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(cookieName())?.value;
 
@@ -86,7 +97,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     return null;
   }
 
-  const pool = getDbPool();
+  const pool = connection ?? getDbPool();
   const [rows] = await pool.execute<SessionRow[]>(
     `SELECT u.id, u.name, u.email, u.user_role
      FROM auth_sessions s

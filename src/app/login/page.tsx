@@ -7,7 +7,7 @@ import { homePathForRole } from "@/lib/auth/roles";
 export const instant = false;
 
 interface LoginPageProps {
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ changed?: string; error?: string | string[] }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -24,11 +24,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="login-heading">
-        <p className="eyebrow">Azumi · {isPreview() ? "Entorno de pruebas" : "Administración"}</p>
+        <p className="eyebrow">
+          Azumi · {isPreview() ? "Entorno de pruebas" : "Administración"}
+        </p>
         <h1 id="login-heading">Iniciar sesión</h1>
         <p className="description">
           Acceso privado para el equipo autorizado del restaurante.
         </p>
+        {params.changed === "1" && (
+          <p className="success-message" role="status">
+            Contraseña actualizada. Inicia sesión con tu nueva clave.
+          </p>
+        )}
         {hasLoginError ? (
           <p className="form-error" role="alert">
             Credenciales incorrectas o acceso temporalmente limitado.

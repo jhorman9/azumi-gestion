@@ -1,3 +1,4 @@
+import { AccountDialog } from "@/app/components/account-dialog";
 import { connection } from "next/server";
 import type { RowDataPacket } from "mysql2";
 import { ManagerNav } from "@/app/components/manager-nav";
@@ -26,15 +27,15 @@ const errorMessages: Record<string, string> = {
   duplicate: "Ya existe una cuenta con ese correo.",
   invalid: "Revisa los datos del formulario.",
   "invalid-name": "Ingresa el nombre del usuario (máximo 120 caracteres).",
-  "invalid-email":
-    "Ingresa un correo válido de máximo 190 caracteres.",
+  "invalid-email": "Ingresa un correo válido de máximo 190 caracteres.",
   "invalid-password":
     "La contraseña debe tener al menos 12 caracteres y no superar 72 bytes UTF-8.",
   "invalid-role": "Selecciona un rol válido.",
   self: "No puedes desactivar tu propia cuenta.",
   "not-found": "No se encontró el usuario.",
   "last-admin": "No puedes desactivar la última cuenta administradora activa.",
-  "role-retired": "El rol de editor de menú fue retirado y no se puede activar.",
+  "role-retired":
+    "El rol de editor de menú fue retirado y no se puede activar.",
 };
 
 const roleLabels: Record<string, string> = {
@@ -91,7 +92,11 @@ export default async function AdminUsersPage({
               <h2>Crear cuenta</h2>
             </div>
           </div>
-          <form action="/api/admin/users" method="post" className="finance-form">
+          <form
+            action="/api/admin/users"
+            method="post"
+            className="finance-form"
+          >
             <div className="form-grid">
               <label>
                 Nombre
@@ -113,7 +118,8 @@ export default async function AdminUsersPage({
                 />
               </label>
               <label>
-                Contraseña temporal (mínimo 12 caracteres, máximo 72 bytes UTF-8)
+                Contraseña temporal (mínimo 12 caracteres, máximo 72 bytes
+                UTF-8)
                 <input
                   autoComplete="new-password"
                   maxLength={72}
@@ -168,25 +174,43 @@ export default async function AdminUsersPage({
                       <td>
                         {row.user_role === "menu_editor" ? (
                           "Rol retirado"
-                        ) : isCurrentUser ? (
-                          "Tu cuenta"
                         ) : (
-                          <form
-                            action={`/api/admin/users/${encodeURIComponent(String(row.id))}/status`}
-                            method="post"
-                          >
-                            <input
-                              name="is_active"
-                              type="hidden"
-                              value={isActive ? "0" : "1"}
+                          <div className="row-actions">
+                            <AccountDialog
+                              mode="profile"
+                              id={String(row.id)}
+                              name={row.name}
+                              email={row.email}
+                              role={row.user_role}
+                              self={isCurrentUser}
                             />
-                            <button
-                              className="button-secondary"
-                              type="submit"
-                            >
-                              {isActive ? "Desactivar" : "Activar"}
-                            </button>
-                          </form>
+                            <AccountDialog
+                              mode="password"
+                              id={String(row.id)}
+                              name={row.name}
+                              self={isCurrentUser}
+                            />
+                            {isCurrentUser ? (
+                              <span>Tu cuenta</span>
+                            ) : (
+                              <form
+                                action={`/api/admin/users/${encodeURIComponent(String(row.id))}/status`}
+                                method="post"
+                              >
+                                <input
+                                  name="is_active"
+                                  type="hidden"
+                                  value={isActive ? "0" : "1"}
+                                />
+                                <button
+                                  className="button-secondary"
+                                  type="submit"
+                                >
+                                  {isActive ? "Desactivar" : "Activar"}
+                                </button>
+                              </form>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>

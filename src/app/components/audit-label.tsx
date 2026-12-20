@@ -11,6 +11,7 @@ const actionLabels: Record<string, string> = {
   archived: "Archivado",
   restored: "Restaurado",
   status_changed: "Estado actualizado",
+  password_changed: "Contraseña cambiada",
   cash_outflow_deduction_adjusted: "Salida de caja descontada",
   bootstrap_admin_created: "Administrador creado",
 };
@@ -29,7 +30,11 @@ export function AuditLabel({
   occurredAt: string | null;
 }) {
   if (!action || !occurredAt) {
-    return <span className="audit-label audit-label-muted">Sin cambios registrados</span>;
+    return (
+      <span className="audit-label audit-label-muted">
+        Sin cambios registrados
+      </span>
+    );
   }
 
   return (

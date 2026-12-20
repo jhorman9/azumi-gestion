@@ -1,3 +1,4 @@
+import { AccountDialog } from "./account-dialog";
 import { isPreview } from "@/lib/security/origin";
 import { CookingPot, LogOut, Store } from "lucide-react";
 import { SidebarLink } from "@/app/components/sidebar-link";
@@ -106,6 +107,18 @@ export function ManagerNav({
               </SidebarLink>
             </div>
           ) : null}
+          {!previewMode && (
+            <div className="sidebar-nav-group">
+              <p className="sidebar-section-label">MI CUENTA</p>
+              <AccountDialog
+                mode="password"
+                self
+                sidebar
+                id={user.id}
+                name={user.name}
+              />
+            </div>
+          )}
         </nav>
 
         <div className="sidebar-footer">

@@ -36,3 +36,13 @@ export const createUserSchema = z.object({
 });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
+
+export const profileSchema = createUserSchema.omit({ password: true });
+
+export const passwordChangeSchema = createUserSchema
+  .pick({ password: true })
+  .extend({ confirmation: z.string() })
+  .refine(({ password, confirmation }) => password === confirmation, {
+    path: ["confirmation"],
+    message: "Las contraseñas no coinciden.",
+  });

@@ -2,10 +2,7 @@ import { NextResponse } from "next/server";
 import { createSession } from "@/lib/auth/session";
 import { verifyCredentials } from "@/lib/auth/credentials";
 import { homePathForRole } from "@/lib/auth/roles";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
 import { loginSchema } from "@/lib/validation/auth";
 
 function errorCode(error: unknown): string {
@@ -19,7 +16,10 @@ function errorCode(error: unknown): string {
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   let formData: FormData;
@@ -27,7 +27,10 @@ export async function POST(request: Request) {
   try {
     formData = await request.formData();
   } catch {
-    return NextResponse.json({ error: "Formulario no válido." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Formulario no válido." },
+      { status: 400 },
+    );
   }
 
   const parsed = loginSchema.safeParse({
@@ -48,14 +51,16 @@ export async function POST(request: Request) {
       parsed.data.password,
     );
 
-    if (result.status !== "authenticated") {
+    if (
+      result.status !== "authenticated" ||
+      !(await createSession(result.user.id, result.verifiedHash))
+    ) {
       return NextResponse.redirect(
         getSameOriginUrl(request, "/login?error=invalid"),
         303,
       );
     }
 
-    await createSession(result.user.id);
     return NextResponse.redirect(
       getSameOriginUrl(request, homePathForRole(result.user.role)),
       303,

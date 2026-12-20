@@ -3,7 +3,11 @@ import "server-only";
 import bcrypt from "bcryptjs";
 import type { RowDataPacket } from "mysql2";
 import { getDbPool } from "@/lib/db";
-import { hashAccountIdentifier, type SessionUser, type UserRole } from "@/lib/auth/session";
+import {
+  hashAccountIdentifier,
+  type SessionUser,
+  type UserRole,
+} from "@/lib/auth/session";
 
 const dummyPasswordHash =
   "$2b$12$GOy6quA2qqFdQvh.sKDoFeGgVb1D2m5tbgemC2W849FFOKnoStxXe";
@@ -24,7 +28,7 @@ interface RateLimitRow extends RowDataPacket {
 }
 
 export type CredentialResult =
-  | { status: "authenticated"; user: SessionUser }
+  | { status: "authenticated"; user: SessionUser; verifiedHash: string }
   | { status: "invalid" }
   | { status: "rate-limited" };
 
@@ -139,6 +143,7 @@ export async function verifyCredentials(
 
     return {
       status: "authenticated",
+      verifiedHash: user.password_hash,
       user: {
         id: String(user.id),
         name: user.name,
