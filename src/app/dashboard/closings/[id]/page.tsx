@@ -16,7 +16,6 @@ import {
   closingPaymentChannels,
   closingPaymentTypeLabels,
   closingPaymentTypes,
-  cashOutflowSlots,
   type ClosingFormDefaults,
 } from "@/lib/finance/closing";
 import { formatMoney, sumMoney } from "@/lib/finance/money";
@@ -193,9 +192,6 @@ export default async function ClosingDetailPage({
       payment.amount,
     ]),
   );
-  const outflowsByLine = new Map(
-    cashOutflows.map((outflow) => [outflow.line_number, outflow]),
-  );
   const initial: ClosingFormDefaults = {
     opening_cash: closing.opening_cash ?? "0.00",
     pos_total: closing.pos_total ?? "",
@@ -215,15 +211,13 @@ export default async function ClosingDetailPage({
           paymentAmounts.get(`${paymentType}_${paymentChannel}`) ?? "0.00",
       })),
     ),
-    cashOutflows: Array.from({ length: cashOutflowSlots }, (_, index) => {
-      const outflow = outflowsByLine.get(index + 1);
-      return {
-        kind: outflow?.kind ?? "other",
-        supplier_id: String(outflow?.supplier_id ?? ""),
-        description: outflow?.description ?? "",
-        amount: outflow?.amount ?? "0.00",
-      };
-    }),
+    cashOutflows: cashOutflows.map((row) => ({
+      line_number: row.line_number,
+      kind: row.kind,
+      supplier_id: String(row.supplier_id ?? ""),
+      description: row.description,
+      amount: row.amount,
+    })),
     notes: closing.notes ?? "",
   };
   const totals = calculateClosingTotals({
@@ -446,9 +440,9 @@ export default async function ClosingDetailPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {cashOutflows.map((outflow) => (
+                  {cashOutflows.map((outflow, index) => (
                     <tr key={outflow.line_number}>
-                      <td>{outflow.line_number}</td>
+                      <td>{index + 1}</td>
                       <td>
                         {movementLabels[outflow.kind]} · {outflow.description}
                       </td>

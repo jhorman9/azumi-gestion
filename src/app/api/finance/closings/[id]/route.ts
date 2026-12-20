@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/finance/audit";
 import {
   calculateClosingTotals,
+  type ClosingPaymentChannel,
   hasDifference,
   collectClosingFormFields,
 } from "@/lib/finance/closing";
@@ -45,7 +46,7 @@ interface AdjustmentRow extends RowDataPacket {
 
 interface ChannelPaymentRow extends RowDataPacket {
   payment_type: "credit_card" | "clave";
-  payment_channel: "pos" | "bac" | "banesco" | "yappy" | "ach";
+  payment_channel: ClosingPaymentChannel;
   amount: string;
 }
 

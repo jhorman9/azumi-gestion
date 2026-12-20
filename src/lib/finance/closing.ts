@@ -10,6 +10,7 @@ export const closingPaymentChannels = [
   "pos",
   "bac",
   "banesco",
+  "st_georges",
   "yappy",
   "ach",
 ] as const;
@@ -22,11 +23,10 @@ export const closingPaymentChannelLabels: Record<
   pos: "Punto de Venta",
   bac: "BAC",
   banesco: "Banesco",
+  st_georges: "St. Georges Bank",
   yappy: "Yappy",
   ach: "ACH",
 };
-
-export const cashOutflowSlots = 6;
 
 export interface ClosingPayment {
   payment_type: ClosingPaymentType;
@@ -44,6 +44,7 @@ export const movementLabels = {
 } as const;
 
 export interface CashOutflow {
+  line_number: number;
   kind: keyof typeof movementLabels;
   supplier_id: string;
   description: string | null;
@@ -109,12 +110,19 @@ export function collectClosingFormFields(fields: Record<string, string>) {
         amount: fields[`payment_${paymentType}_${paymentChannel}`] ?? "",
       })),
     ),
-    cash_outflows: Array.from({ length: cashOutflowSlots }, (_, index) => ({
-      kind: fields[`cash_outflow_${index + 1}_kind`] ?? "other",
-      supplier_id: fields[`cash_outflow_${index + 1}_supplier`] ?? "",
-      description: fields[`cash_outflow_${index + 1}_description`] ?? "",
-      amount: fields[`cash_outflow_${index + 1}_amount`] ?? "",
-    })),
+    cash_outflow_count: fields.cash_outflow_count,
+    cash_outflows: Object.keys(fields)
+      .filter((key) => /^cash_outflow_[1-9]\d*_line$/.test(key))
+      .map((key) => {
+        const prefix = key.slice(0, -4);
+        return {
+          line_number: fields[key],
+          kind: fields[prefix + "kind"] ?? "",
+          supplier_id: fields[prefix + "supplier"] ?? "",
+          description: fields[prefix + "description"] ?? "",
+          amount: fields[prefix + "amount"] ?? "",
+        };
+      }),
     tips_total: fields.tips_total ?? "",
   };
 }
@@ -228,12 +236,7 @@ export function emptyClosingFormDefaults(
         amount: "0.00",
       })),
     ),
-    cashOutflows: Array.from({ length: cashOutflowSlots }, () => ({
-      kind: "other" as const,
-      supplier_id: "",
-      description: "",
-      amount: "0.00",
-    })),
+    cashOutflows: [],
     notes: "",
   };
 }

@@ -56,3 +56,8 @@ Verifica ambas versiones en schema_migrations antes de activar la nueva
 versión. Ninguna migración reclasifica salidas ni reescribe cierres antiguos.
 Para volver atrás restaura aplicación y copia de datos coherentes del mismo
 momento, preservando antes los movimientos posteriores al respaldo.
+
+013_dynamic_cash_outflows.sql amplía los números de línea de salidas y gastos,
+retira el límite de seis filas y agrega St. Georges Bank a los dos tipos de
+pago. Aplica la migración antes de actualizar el formulario. Los números de
+línea originales siguen identificando los gastos al corregir un cierre.

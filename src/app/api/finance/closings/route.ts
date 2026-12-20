@@ -158,7 +158,7 @@ export async function POST(request: Request) {
         cash_outflow_total: totals.cashOutflowTotal,
         tips_total: totals.tipsTotal,
         channel_payments: parsed.data.channel_payments,
-        cash_outflows: parsed.data.cash_outflows,
+
         status: confirmed ? "confirmed" : "draft",
       },
     });

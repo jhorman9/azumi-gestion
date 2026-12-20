@@ -9,7 +9,6 @@ import {
 import {
   calculateClosingTotals,
   hasDifference,
-  cashOutflowSlots,
   closingPaymentChannels,
   closingPaymentTypes,
 } from "@/lib/finance/closing";
@@ -63,10 +62,26 @@ const optionalText = (max: number) =>
     .transform((value) => (value === "" ? null : value));
 
 const closingOutflowSchema = z.object({
-  kind: z.enum(["expense", "deposit", "advance", "withdrawal", "recorded", "other"]),
+  line_number: z
+    .string()
+    .regex(/^\d{1,10}$/)
+    .transform(Number)
+    .pipe(z.number().max(4294967295)),
+  kind: z.enum([
+    "expense",
+    "deposit",
+    "advance",
+    "withdrawal",
+    "recorded",
+    "other",
+  ]),
   supplier_id: z.string().regex(/^(?:[1-9]\d{0,19})?$/),
-  description: optionalText(200),
-  amount: nonNegativeMoneySchema,
+  description: z
+    .string()
+    .trim()
+    .min(1, "Escribe una descripción o elimina esta salida.")
+    .max(200),
+  amount: positiveMoneySchema,
 });
 
 export const closingFormSchema = z
@@ -98,7 +113,8 @@ export const closingFormSchema = z
         }),
       )
       .length(closingPaymentTypes.length * closingPaymentChannels.length),
-    cash_outflows: z.array(closingOutflowSchema).length(cashOutflowSlots),
+    cash_outflow_count: z.string().regex(/^\d+$/).transform(Number),
+    cash_outflows: z.array(closingOutflowSchema),
   })
   .superRefine((value, context) => {
     if (value.action === "correct" && !value.correction_reason) {
@@ -109,31 +125,28 @@ export const closingFormSchema = z
       });
     }
 
-    value.cash_outflows.forEach((outflow, index) => {
-      if (
-        (outflow.description === null) !==
-        (moneyToCents(outflow.amount) === BigInt(0))
-      ) {
+    if (value.cash_outflow_count !== value.cash_outflows.length) {
+      context.addIssue({
+        code: "custom",
+        path: ["cash_outflows"],
+        message: "Faltan salidas. Revisa el formulario.",
+      });
+    }
+    const lines = new Set<number>();
+    for (const [index, row] of value.cash_outflows.entries()) {
+      if (row.line_number && lines.has(row.line_number)) {
         context.addIssue({
           code: "custom",
-          message: "Completa descripción e importe para cada salida.",
-          path: ["cash_outflows", index],
+          path: ["cash_outflows", index, "line_number"],
+          message: "La salida está repetida. Recarga el cierre.",
         });
       }
-    });
-
-    for (const [index, row] of value.cash_outflows.entries()) {
-      if (
-        (row.kind === "expense") !== Boolean(row.supplier_id) ||
-        (row.kind !== "other" && !row.description)
-      ) {
+      lines.add(row.line_number);
+      if ((row.kind === "expense") !== Boolean(row.supplier_id)) {
         context.addIssue({
           code: "custom",
-          path: ["cash_outflows", index],
-          message:
-            "Salida " +
-            (index + 1) +
-            ": completa la salida y selecciona proveedor solo para gastos.",
+          path: ["cash_outflows", index, "supplier_id"],
+          message: "Selecciona un proveedor para el gasto.",
         });
       }
     }

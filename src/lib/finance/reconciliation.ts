@@ -49,8 +49,8 @@ export async function saveReconciliation(
       id,
     ],
   );
-  await db.execute(
-    "DELETE FROM daily_closing_cash_outflows WHERE daily_closing_id=?",
+  const [current] = await db.execute<RowDataPacket[]>(
+    "SELECT line_number FROM daily_closing_cash_outflows WHERE daily_closing_id=? FOR UPDATE",
     [id],
   );
   const [previous] = await db.execute<RowDataPacket[]>(
@@ -58,9 +58,26 @@ export async function saveReconciliation(
      FROM expenses WHERE source_closing_id=? FOR UPDATE`,
     [id],
   );
-  for (const [index, row] of data.cash_outflows.entries()) {
-    const line = index + 1;
-    const old = previous.find((item) => item.source_line === line);
+  // Display order can change. Never move an expense to another row or reuse a voided line.
+  const existing = new Set(current.map((row) => Number(row.line_number)));
+  const expenses = new Map(
+    previous.map((item) => [Number(item.source_line), item]),
+  );
+  let highest = 0;
+  for (const n of existing) highest = Math.max(highest, n);
+  for (const n of expenses.keys()) highest = Math.max(highest, n);
+  const rows = data.cash_outflows.map((row) => {
+    if (row.line_number && !existing.has(row.line_number))
+      throw new Error("Unknown closing line");
+    return { ...row, line_number: row.line_number || ++highest };
+  });
+  await db.execute(
+    "DELETE FROM daily_closing_cash_outflows WHERE daily_closing_id=?",
+    [id],
+  );
+  for (const row of rows) {
+    const line = row.line_number;
+    const old = expenses.get(line);
     if (row.description) {
       if (row.supplier_id && String(old?.supplier_id) !== row.supplier_id) {
         const [supplier] = await db.execute<RowDataPacket[]>(
@@ -83,27 +100,8 @@ export async function saveReconciliation(
       );
     }
     if (data.action === "save") continue;
-    if (row.kind !== "expense") {
-      if (old?.status === "paid") {
-        await db.execute(
-          "UPDATE expenses SET status='void',voided_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=?",
-          [old.id],
-        );
-        await writeAuditLog(db, {
-          actorUserId,
-          entityType: "expense",
-          entityId: String(old.id),
-          action: "voided",
-          beforeData: old,
-          afterData: {
-            source_closing_id: id,
-            source_line: line,
-            status: "void",
-          },
-        });
-      }
-      continue;
-    }
+    if (row.kind !== "expense") continue;
+    expenses.delete(line);
     if (
       old?.status === "paid" &&
       String(old.supplier_id) === row.supplier_id &&
@@ -150,5 +148,27 @@ export async function saveReconciliation(
       },
     });
   }
-  return reconciliation;
+  if (data.action !== "save") {
+    for (const [line, old] of expenses) {
+      if (old?.status === "paid") {
+        await db.execute(
+          "UPDATE expenses SET status='void',voided_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3) WHERE id=?",
+          [old.id],
+        );
+        await writeAuditLog(db, {
+          actorUserId,
+          entityType: "expense",
+          entityId: String(old.id),
+          action: "voided",
+          beforeData: old,
+          afterData: {
+            source_closing_id: id,
+            source_line: line,
+            status: "void",
+          },
+        });
+      }
+    }
+  }
+  return { ...reconciliation, cash_outflows: rows };
 }

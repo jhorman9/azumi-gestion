@@ -12,6 +12,7 @@ import {
   closingPaymentTypeLabels,
   closingPaymentTypes,
   type ClosingFormDefaults,
+  type CashOutflow,
 } from "@/lib/finance/closing";
 import { formatMoney } from "@/lib/finance/money";
 import { closingFormSchema } from "@/lib/validation/finance";
@@ -40,17 +41,16 @@ const submissionErrorMessages: Record<string, string> = {
   failed: "No fue posible guardar los cambios.",
 };
 
-function initialTotals(initial: ClosingFormDefaults) {
-  return calculateClosingTotals({
+function initialInputs(initial: ClosingFormDefaults) {
+  return {
     openingCash: initial.opening_cash,
     posTotal: initial.pos_total,
     countedCash: initial.counted_cash,
     pedidosYaTotal: initial.pedidos_ya_total,
     cashTotal: initial.cash_total,
     channelPayments: initial.channelPayments,
-    cashOutflows: initial.cashOutflows,
     tipsTotal: initial.tips_total,
-  });
+  };
 }
 
 export function ClosingForm({
@@ -61,7 +61,12 @@ export function ClosingForm({
   isDraft,
   showCorrectionReason = false,
 }: ClosingFormProps) {
-  const [totals, setTotals] = useState(() => initialTotals(initial));
+  const [inputs, setInputs] = useState(() => initialInputs(initial));
+  const [rows, setRows] = useState(() =>
+    initial.cashOutflows.map((row) => ({ ...row, key: row.line_number })),
+  );
+  const nextKey = useRef(-1);
+  const totals = calculateClosingTotals({ ...inputs, cashOutflows: rows });
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const errorDialogRef = useRef<HTMLDialogElement>(null);
@@ -75,6 +80,7 @@ export function ClosingForm({
 
   function updateTotals(event: ChangeEvent<HTMLFormElement>) {
     setSubmitError("");
+    if (event.target.name?.startsWith("cash_outflow_")) return;
     const fields: Record<string, string> = {};
     new FormData(event.currentTarget).forEach((value, key) => {
       if (typeof value === "string") {
@@ -82,17 +88,35 @@ export function ClosingForm({
       }
     });
     const values = collectClosingFormFields(fields);
-    setTotals(
-      calculateClosingTotals({
-        openingCash: values.opening_cash,
-        posTotal: values.pos_total,
-        countedCash: values.counted_cash,
-        pedidosYaTotal: values.pedidos_ya_total,
-        cashTotal: values.cash_total,
-        channelPayments: values.channel_payments,
-        cashOutflows: values.cash_outflows,
-        tipsTotal: values.tips_total,
-      }),
+    setInputs({
+      openingCash: values.opening_cash,
+      posTotal: values.pos_total,
+      countedCash: values.counted_cash,
+      pedidosYaTotal: values.pedidos_ya_total,
+      cashTotal: values.cash_total,
+      channelPayments: values.channel_payments,
+      tipsTotal: values.tips_total,
+    });
+  }
+
+  function addRow() {
+    const key = nextKey.current--;
+    setRows((current) => [
+      ...current,
+      {
+        key,
+        line_number: 0,
+        kind: "other",
+        supplier_id: "",
+        description: "",
+        amount: "0.00",
+      },
+    ]);
+  }
+
+  function updateRow(key: number, changes: Partial<CashOutflow>) {
+    setRows((current) =>
+      current.map((row) => (row.key === key ? { ...row, ...changes } : row)),
     );
   }
 
@@ -204,20 +228,21 @@ export function ClosingForm({
     let target: HTMLElement | null = null;
     if (field === "cash_outflows") {
       if (typeof index === "number") {
-        const description = form.querySelector<HTMLInputElement>(
-          `[name="cash_outflow_${index + 1}_description"]`,
-        );
-        const amount = form.querySelector<HTMLInputElement>(
-          `[name="cash_outflow_${index + 1}_amount"]`,
-        );
-        target =
-          property === "description"
-            ? description
+        const suffix =
+          property === "supplier_id"
+            ? "supplier"
             : property === "amount"
-              ? amount
-              : description?.value.trim()
-                ? amount
-                : description;
+              ? "amount"
+              : "description";
+        target = form.querySelector<HTMLElement>(
+          `[name="cash_outflow_${index + 1}_${suffix}"]`,
+        );
+        const reason =
+          property === "amount"
+            ? "Ingresa un importe mayor que $0.00 o elimina la salida."
+            : issue.message;
+        showSubmitError(`Salida ${index + 1} · ${reason}`, target);
+        return;
       } else {
         target =
           Array.from(
@@ -395,66 +420,136 @@ export function ClosingForm({
             No vuelvas a ingresarlos en Gastos. Las demás salidas solo reducen
             la caja.
           </p>
+          <input name="cash_outflow_count" type="hidden" value={rows.length} />
+          {rows.length === 0 && (
+            <p className="form-hint">
+              Sin salidas registradas. Si no salió dinero de caja, continúa con
+              las propinas.
+            </p>
+          )}
           <div className="closing-outflow-grid">
-            {initial.cashOutflows.map((outflow, index) => (
-              <article className="closing-outflow-card" key={index}>
-                <h4>Salida {index + 1}</h4>
-                <label>
-                  Tipo
-                  <select
-                    name={`cash_outflow_${index + 1}_kind`}
-                    defaultValue={outflow.kind}
-                  >
-                    {Object.entries(movementLabels).map(([code, label]) => (
-                      <option key={code} value={code}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Proveedor del gasto
-                  <select
-                    name={`cash_outflow_${index + 1}_supplier`}
-                    defaultValue={outflow.supplier_id}
-                  >
-                    <option value="">Sin proveedor</option>
-                    {suppliers
-                      .filter(
-                        (item) =>
-                          item.active || item.id === outflow.supplier_id,
-                      )
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
+            {rows.map((row, index) => {
+              const prefix = `cash_outflow_${index + 1}_`;
+              return (
+                <article className="closing-outflow-card" key={row.key}>
+                  <div className="outflow-actions">
+                    <h4>Salida {index + 1}</h4>
+                    <button
+                      type="button"
+                      className="remove-outflow"
+                      aria-label={`Eliminar salida ${index + 1}`}
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        setRows((current) =>
+                          current.filter((item) => item.key !== row.key),
+                        )
+                      }
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                  <input
+                    type="hidden"
+                    name={prefix + "line"}
+                    value={row.line_number}
+                  />
+                  <label>
+                    Tipo
+                    <select
+                      name={prefix + "kind"}
+                      value={row.kind}
+                      onChange={(event) =>
+                        updateRow(row.key, {
+                          kind: event.target.value as CashOutflow["kind"],
+                          supplier_id: "",
+                        })
+                      }
+                    >
+                      {Object.entries(movementLabels).map(([code, label]) => (
+                        <option key={code} value={code}>
+                          {label}
                         </option>
                       ))}
-                  </select>
-                </label>
-                <label>
-                  Descripción
-                  <input
-                    defaultValue={outflow.description ?? ""}
-                    maxLength={200}
-                    name={`cash_outflow_${index + 1}_description`}
-                    placeholder="Ej.: compra o retiro de caja"
-                  />
-                </label>
-                <label>
-                  Importe
-                  <input
-                    defaultValue={outflow.amount}
-                    inputMode="decimal"
-                    min="0"
-                    name={`cash_outflow_${index + 1}_amount`}
-                    placeholder="0.00"
-                    required
-                    step="0.01"
-                    type="number"
-                  />
-                </label>
-              </article>
-            ))}
+                    </select>
+                  </label>
+                  {row.kind === "expense" && (
+                    <label>
+                      Proveedor del gasto
+                      <select
+                        name={prefix + "supplier"}
+                        required
+                        value={row.supplier_id}
+                        onChange={(event) =>
+                          updateRow(row.key, {
+                            supplier_id: event.target.value,
+                          })
+                        }
+                      >
+                        <option value="">Selecciona un proveedor</option>
+                        {suppliers
+                          .filter(
+                            (item) =>
+                              item.active || item.id === row.supplier_id,
+                          )
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                      </select>
+                      {!suppliers.some((item) => item.active) && (
+                        <a
+                          href="/dashboard/suppliers"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Agregar proveedor en otra pestaña
+                        </a>
+                      )}
+                    </label>
+                  )}
+                  <label>
+                    Descripción
+                    <input
+                      name={prefix + "description"}
+                      required
+                      value={row.description ?? ""}
+                      maxLength={200}
+                      placeholder="Ej.: compra de hielo"
+                      onChange={(event) =>
+                        updateRow(row.key, { description: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Importe
+                    <input
+                      name={prefix + "amount"}
+                      value={row.amount}
+                      onChange={(event) =>
+                        updateRow(row.key, { amount: event.target.value })
+                      }
+                      inputMode="decimal"
+                      min="0.01"
+                      step="0.01"
+                      required
+                      type="number"
+                      placeholder="0.00"
+                      onFocus={(event) => event.target.select()}
+                    />
+                  </label>
+                </article>
+              );
+            })}
+          </div>
+          <div className="outflow-actions">
+            <button type="button" disabled={isSubmitting} onClick={addRow}>
+              + Agregar salida
+            </button>
+            <strong aria-live="polite">
+              Total de salidas ·{" "}
+              {totals ? "$" + formatMoney(totals.cashOutflowTotal) : "—"}
+            </strong>
           </div>
         </fieldset>
 

@@ -78,9 +78,7 @@ export default function ClosingPreviewPage() {
               <tbody>
                 {closingPaymentTypes.map((paymentType) => (
                   <tr key={paymentType}>
-                    <th scope="row">
-                      {closingPaymentTypeLabels[paymentType]}
-                    </th>
+                    <th scope="row">{closingPaymentTypeLabels[paymentType]}</th>
                     {closingPaymentChannels.map((channel) => (
                       <td key={channel}>
                         <input
@@ -101,36 +99,10 @@ export default function ClosingPreviewPage() {
 
         <section className="dashboard-card">
           <h2>Salidas de caja</h2>
-          <div className="table-scroll">
-            <table className="closing-entry-table">
-              <thead>
-                <tr>
-                  <th scope="col">#</th>
-                  <th scope="col">Descripción</th>
-                  <th scope="col">Importe</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: 6 }, (_, index) => (
-                  <tr key={index}>
-                    <th scope="row">{index + 1}</th>
-                    <td>
-                      <input aria-label={`Descripción ${index + 1}`} />
-                    </td>
-                    <td>
-                      <input
-                        aria-label={`Importe de salida ${index + 1}`}
-                        min="0"
-                        placeholder="0.00"
-                        step="0.01"
-                        type="number"
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <p>Sin salidas registradas.</p>
+          <button type="button" disabled>
+            + Agregar salida
+          </button>
         </section>
 
         <section className="dashboard-card">
@@ -145,15 +117,18 @@ export default function ClosingPreviewPage() {
         </section>
 
         <section aria-label="Totales" className="closing-totals">
-          {["Total Reporte Z", "Total Banco", "Efectivo neto", "Propina del día"].map(
-            (label) => (
-              <article key={label}>
-                <h3>{label}</h3>
-                <p>—</p>
-                <span>Se definirá en la siguiente etapa</span>
-              </article>
-            ),
-          )}
+          {[
+            "Total Reporte Z",
+            "Total Banco",
+            "Efectivo neto",
+            "Propina del día",
+          ].map((label) => (
+            <article key={label}>
+              <h3>{label}</h3>
+              <p>—</p>
+              <span>Se definirá en la siguiente etapa</span>
+            </article>
+          ))}
         </section>
 
         <section className="dashboard-card">
