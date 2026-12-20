@@ -41,17 +41,20 @@ sesión y el permiso en el servidor.
   `DATE` y los cambios de confirmación/corrección quedan auditados.
 - Los cierres se guardan como borradores o se confirman; corregir un cierre
   confirmado exige un motivo y conserva el antes/después en la auditoría.
-- El cierre conserva `reported_sales_total` como Total Ventas / Reporte Z y
-  registra `pedidos_ya_total` por separado. Reporte Z se calcula como Efectivo
-  + Total Banco + Pedidos Ya.
-- La matriz de Tarjeta de crédito/Clave por Punto de Venta, BAC, Banesco, Yappy
-  y ACH desglosa Reporte Z, no representa ventas adicionales. Total Banco es la
-  suma de sus diez celdas y no vuelve a sumarse fuera del desglose.
-- El efectivo se captura como monto contado antes de las salidas. `cash_total`
-  y Reporte Z guardan el neto después de las salidas de caja; las salidas
-  conservan descripción e importe y no crean gastos. Los gastos se restan
-  aparte del saldo del período y nunca modifican un cierre. No se permite que
-  las salidas superen el efectivo contado.
+- El POS se registra de forma independiente en pos_total. Las ventas del
+  período usan COALESCE(pos_total, gross_reported_sales_total) para cierres
+  confirmados o corregidos. Las diferencias se calculan en centavos.
+- gross_cash_total representa ventas en efectivo. cash_total es el efectivo
+  esperado al sumar el fondo y restar salidas. counted_cash es el arqueo real.
+  Los cierres anteriores mantienen sus campos originales y opening_cash nulo.
+- La revisión se compara con la fila bloqueada antes de guardar. Solo admin
+  confirma diferencias justificadas. Guardar una apertura mantiene un borrador.
+- La línea de gasto se identifica por cierre y número de salida. Confirmar o
+  corregir sincroniza el gasto dentro de la misma transacción. La edición
+  independiente de un gasto vinculado está bloqueada.
+- Los saldos bancarios son observaciones de fin de día. El flujo incluye ventas
+  en efectivo y abonos electrónicos netos por fecha de acreditación. Excluye
+  depósitos internos y salidas marcadas como pagos ya registrados.
 - La propina se captura como un único total diario. Se informa por separado,
   nunca se suma ni se resta del Reporte Z, el efectivo o el banco. La página de
   Propinas permite consultar totales por día, semana y mes.

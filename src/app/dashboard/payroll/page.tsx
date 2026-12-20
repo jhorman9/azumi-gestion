@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import type { RowDataPacket } from "mysql2";
 import { AuditLabel } from "@/app/components/audit-label";
 import { ManagerNav } from "@/app/components/manager-nav";
-import type { PayrollEmployeeOption } from "@/app/components/payroll-builder";
 import { PayrollEmployeesManager } from "@/app/components/payroll-employees-manager";
 import { PayrollItemEditor } from "@/app/components/payroll-item-editor";
 import { requirePermission } from "@/lib/auth/roles";

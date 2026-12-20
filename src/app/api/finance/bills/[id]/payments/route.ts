@@ -7,10 +7,7 @@ import { writeAuditLog } from "@/lib/finance/audit";
 import { formFields } from "@/lib/finance/form";
 import { moneyToCents } from "@/lib/finance/money";
 import { getDbPool } from "@/lib/db";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
 import { billPaymentSchema } from "@/lib/validation/finance";
 
 interface BillRow extends RowDataPacket {
@@ -34,7 +31,10 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   const actor = await getCurrentUser();
@@ -92,6 +92,15 @@ export async function POST(
       return redirectToBills(request, "error=locked");
     }
 
+    const [repeated] = await connection.execute<RowDataPacket[]>(
+      "SELECT id FROM bill_payments WHERE operation_key = ?",
+      [parsed.data.operation_key],
+    );
+    if (repeated.length) {
+      await connection.rollback();
+      transactionStarted = false;
+      return redirectToBills(request, "error=repeated");
+    }
     const [paidRows] = await connection.execute<PaidRow[]>(
       `SELECT COALESCE(SUM(amount), 0.00) AS paid_total
        FROM bill_payments
@@ -111,11 +120,13 @@ export async function POST(
 
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO bill_payments
-        (purchase_bill_id, paid_at, amount, payment_method, reference,
+        (purchase_bill_id, paid_at, operation_key, amount, payment_method, reference,
          created_by, created_at)
-       VALUES (?, UTC_TIMESTAMP(3), ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
       [
         id,
+        parsed.data.paid_on + " 05:00:00",
+        parsed.data.operation_key,
         parsed.data.amount,
         parsed.data.payment_method,
         parsed.data.reference,
@@ -136,6 +147,8 @@ export async function POST(
       afterData: {
         purchase_bill_id: id,
         amount: parsed.data.amount,
+        paid_on: parsed.data.paid_on,
+        operation_key: parsed.data.operation_key,
         payment_method: parsed.data.payment_method,
         reference: parsed.data.reference,
         paid_total_cents: paidAfterCents.toString(),
@@ -161,6 +174,9 @@ export async function POST(
       typeof error.code === "string"
         ? error.code
         : "UNKNOWN";
+    if (code === "ER_DUP_ENTRY") {
+      return redirectToBills(request, "error=repeated");
+    }
     console.error(`Bill payment creation failed (${code}).`);
     return redirectToBills(request, "error=failed");
   } finally {

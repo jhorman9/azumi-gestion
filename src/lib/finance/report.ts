@@ -88,12 +88,11 @@ export async function getFinanceTrend(
   range: DateRange,
   granularity: FinanceTrendGranularity,
 ): Promise<FinanceTrendPoint[]> {
-  const bucketFormat =
-    granularity === "day" ? "%Y-%m-%d" : "%Y-%m";
+  const bucketFormat = granularity === "day" ? "%Y-%m-%d" : "%Y-%m";
   const [[salesRows], [expenseRows]] = await Promise.all([
     pool.execute<TrendRow[]>(
       `SELECT DATE_FORMAT(operation_date, ?) AS bucket,
-              COALESCE(SUM(reported_sales_total), 0.00) AS amount
+              COALESCE(SUM(COALESCE(pos_total,gross_reported_sales_total)), 0.00) AS amount
        FROM daily_closings
        WHERE status IN ('confirmed', 'corrected')
          AND operation_date BETWEEN ? AND ?
@@ -121,7 +120,10 @@ export async function getFinanceSummary(
   pool: Pool,
   range: DateRange,
 ): Promise<FinanceSummary> {
-  const { startUtc, endUtcExclusive } = businessRangeUtc(range.start, range.end);
+  const { startUtc, endUtcExclusive } = businessRangeUtc(
+    range.start,
+    range.end,
+  );
   const [
     [salesRows],
     [incurredRows],
@@ -131,7 +133,7 @@ export async function getFinanceSummary(
     payablesSummary,
   ] = await Promise.all([
     pool.execute<AmountRow[]>(
-      `SELECT COALESCE(SUM(reported_sales_total), 0.00) AS amount
+      `SELECT COALESCE(SUM(COALESCE(pos_total,gross_reported_sales_total)), 0.00) AS amount
        FROM daily_closings
        WHERE status IN ('confirmed', 'corrected')
          AND operation_date BETWEEN ? AND ?`,
@@ -180,4 +182,40 @@ export async function getFinanceSummary(
     outstandingPayables: payablesSummary.totalAmount,
     overduePayables: payablesSummary.overdueAmount,
   };
+}
+
+export async function getTreasurySummary(pool: Pool, range: DateRange) {
+  const dates = [range.start, range.end];
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT
+      (SELECT COALESCE(SUM(gross_cash_total),0) FROM daily_closings
+        WHERE status IN ('confirmed','corrected') AND operation_date BETWEEN ? AND ?) AS cash_sales,
+      (SELECT COALESCE(SUM(pedidos_ya_total),0) FROM daily_closings
+        WHERE status IN ('confirmed','corrected') AND operation_date BETWEEN ? AND ?) AS delivery,
+      (SELECT COALESCE(SUM(o.amount),0) FROM daily_closing_cash_outflows o
+        JOIN daily_closings c ON c.id=o.daily_closing_id
+        WHERE c.status IN ('confirmed','corrected') AND c.opening_cash IS NOT NULL
+          AND o.kind IN ('withdrawal','advance','other') AND c.operation_date BETWEEN ? AND ?) AS other_out,
+      (SELECT COUNT(*) FROM daily_closings WHERE status='draft' AND
+        (cash_difference<>0 OR sales_difference<>0) AND operation_date BETWEEN ? AND ?) AS pending,
+      (SELECT COUNT(*) FROM daily_closings WHERE status IN ('confirmed','corrected')
+        AND opening_cash IS NULL AND operation_date BETWEEN ? AND ?) AS legacy_count,
+      COALESCE(SUM(amount-fee),0) AS credited, COALESCE(SUM(fee),0) AS fees
+     FROM treasury_entries WHERE kind='settlement' AND voided_at IS NULL AND business_date BETWEEN ? AND ?`,
+    [...dates, ...dates, ...dates, ...dates, ...dates, ...dates],
+  );
+  const [balances] = await pool.execute<RowDataPacket[]>(
+    `SELECT account_name,amount,DATE_FORMAT(business_date,'%Y-%m-%d') AS day
+     FROM treasury_entries WHERE kind='balance' AND voided_at IS NULL AND business_date=(
+       SELECT MAX(business_date) FROM treasury_entries WHERE kind='balance' AND voided_at IS NULL
+       AND business_date BETWEEN ? AND ?) ORDER BY account_name`,
+    dates,
+  );
+  const [closing] = await pool.execute<RowDataPacket[]>(
+    `SELECT counted_cash,DATE_FORMAT(operation_date,'%Y-%m-%d') AS day FROM daily_closings
+      WHERE status IN ('confirmed','corrected') AND counted_cash IS NOT NULL
+      AND operation_date BETWEEN ? AND ? ORDER BY operation_date DESC LIMIT 1`,
+    dates,
+  );
+  return { period: rows[0], balances, latest: closing[0] };
 }

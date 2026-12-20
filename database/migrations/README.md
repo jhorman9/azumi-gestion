@@ -47,3 +47,17 @@ La aplicación no ejecuta migraciones al iniciar. Después, ejecuta
 `npm run admin:create` desde una terminal interactiva para crear la primera
 cuenta; la contraseña se solicita sin mostrarla en pantalla. Haz una copia de
 seguridad y prueba primero en una base desechable antes de producción.
+
+Tras la 010, ejecuta en orden 011_cash_reconciliation.sql y 012_treasury.sql
+con la aplicación en mantenimiento y una copia de respaldo verificada.
+La 011 agrega conciliación, revisión, clasificación de salidas, vínculo a
+gastos y claves de operación. La 012 agrega liquidaciones y saldos observados.
+Verifica ambas versiones en schema_migrations antes de activar la nueva
+versión. Ninguna migración reclasifica salidas ni reescribe cierres antiguos.
+Para volver atrás restaura aplicación y copia de datos coherentes del mismo
+momento, preservando antes los movimientos posteriores al respaldo.
+
+013_dynamic_cash_outflows.sql amplía los números de línea de salidas y gastos,
+retira el límite de seis filas y agrega St. Georges Bank a los dos tipos de
+pago. Aplica la migración antes de actualizar el formulario. Los números de
+línea originales siguen identificando los gastos al corregir un cierre.

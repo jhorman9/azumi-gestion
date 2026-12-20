@@ -36,7 +36,9 @@ function decimalToHundredths(value: string): bigint {
   const normalized = String(value).trim();
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(normalized);
   if (!match) throw new Error("Invalid decimal value.");
-  return BigInt(match[1]) * BigInt(100) + BigInt((match[2] ?? "").padEnd(2, "0"));
+  return (
+    BigInt(match[1]) * BigInt(100) + BigInt((match[2] ?? "").padEnd(2, "0"))
+  );
 }
 
 function hundredthsToDecimal(value: bigint): string {
@@ -47,23 +49,43 @@ function roundDivide(value: bigint, divisor: bigint): bigint {
   return (value + divisor / BigInt(2)) / divisor;
 }
 
-function centsFromPercentage(baseCents: bigint, percentHundredths: bigint): bigint {
+function centsFromPercentage(
+  baseCents: bigint,
+  percentHundredths: bigint,
+): bigint {
   return roundDivide(baseCents * percentHundredths, BigInt(10000));
 }
 
-export function calculatePayrollLine(input: PayrollLineInput): PayrollLineCalculated {
+export function calculatePayrollLine(
+  input: PayrollLineInput,
+): PayrollLineCalculated {
   const hourlyCents = decimalToHundredths(input.hourlyRate);
   const daysHundredths = decimalToHundredths(input.daysWorked);
   const hoursPerDayHundredths = decimalToHundredths(input.hoursPerDay);
   const overtimeHoursHundredths = decimalToHundredths(input.overtimeHours);
   const overtimePercentHundredths = decimalToHundredths(input.overtimePercent);
-  const educationalPercentHundredths = decimalToHundredths(input.educationalPercent);
-  const socialPercentHundredths = decimalToHundredths(input.socialSecurityPercent);
+  const educationalPercentHundredths = decimalToHundredths(
+    input.educationalPercent,
+  );
+  const socialPercentHundredths = decimalToHundredths(
+    input.socialSecurityPercent,
+  );
   const otherDeductionCents = decimalToHundredths(input.otherDeductions);
 
-  const regularHoursHundredths =
-    (daysHundredths * hoursPerDayHundredths) / BigInt(100);
-  const regularCents = roundDivide(hourlyCents * regularHoursHundredths, BigInt(100));
+  if (
+    daysHundredths > BigInt(3100) ||
+    hoursPerDayHundredths > BigInt(2400) ||
+    overtimePercentHundredths > BigInt(99900) ||
+    educationalPercentHundredths > BigInt(10000) ||
+    socialPercentHundredths > BigInt(10000)
+  ) {
+    throw new Error(
+      "Revisa los días, las horas y los porcentajes del colaborador.",
+    );
+  }
+  const exactHours = daysHundredths * hoursPerDayHundredths;
+  const regularHoursHundredths = roundDivide(exactHours, BigInt(100));
+  const regularCents = roundDivide(hourlyCents * exactHours, BigInt(10000));
   const overtimeHourlyCents = roundDivide(
     hourlyCents * (BigInt(10000) + overtimePercentHundredths),
     BigInt(10000),

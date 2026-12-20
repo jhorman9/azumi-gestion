@@ -112,12 +112,8 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
   const supplierTotal = Number(supplierCountRows[0][0]?.total ?? 0);
   const closingPageCount = Math.max(1, Math.ceil(closingTotal / pageSize));
   const supplierPageCount = Math.max(1, Math.ceil(supplierTotal / pageSize));
-  const requestedClosingPage = Number(
-    firstValue(params.closingPage) ?? "1",
-  );
-  const requestedSupplierPage = Number(
-    firstValue(params.supplierPage) ?? "1",
-  );
+  const requestedClosingPage = Number(firstValue(params.closingPage) ?? "1");
+  const requestedSupplierPage = Number(firstValue(params.supplierPage) ?? "1");
   const closingPage =
     Number.isSafeInteger(requestedClosingPage) && requestedClosingPage > 0
       ? Math.min(requestedClosingPage, closingPageCount)
@@ -131,7 +127,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
   const [closings, suppliers, topSuppliers] = await Promise.all([
     pool.execute<ClosingRow[]>(
       `SELECT DATE_FORMAT(operation_date, '%Y-%m-%d') AS operation_date,
-              reported_sales_total, pedidos_ya_total, cash_total,
+              COALESCE(pos_total,gross_reported_sales_total) AS reported_sales_total, pedidos_ya_total, cash_total,
               COALESCE((
                 SELECT SUM(o.amount)
                 FROM daily_closing_cash_outflows o
@@ -178,10 +174,7 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
   const closingRows = closings[0];
   const supplierRows = suppliers[0];
   const topSupplierRows = topSuppliers[0];
-  const pageHref = (
-    closingPageValue: number,
-    supplierPageValue: number,
-  ) => {
+  const pageHref = (closingPageValue: number, supplierPageValue: number) => {
     const query = new URLSearchParams({
       start: range.start,
       end: range.end,
@@ -209,10 +202,19 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
         ) : null}
         <section className="dashboard-card">
           <h2>Seleccionar período</h2>
-          <form action="/dashboard/reports" method="get" className="inline-form">
+          <form
+            action="/dashboard/reports"
+            method="get"
+            className="inline-form"
+          >
             <label>
               Desde
-              <input defaultValue={range.start} name="start" required type="date" />
+              <input
+                defaultValue={range.start}
+                name="start"
+                required
+                type="date"
+              />
             </label>
             <label>
               Hasta
@@ -224,9 +226,9 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
 
         <section aria-label="Resumen del período" className="metric-grid">
           <MetricCard
-            hint="Reporte Z neto del cierre menos todos los gastos; puede ser negativo"
+            hint="Ventas menos gastos registrados, sin nómina ni pagos de facturas"
             icon={CircleDollarSign}
-            label="Reporte Z − gastos del período"
+            label="Ventas menos gastos"
             tone="red"
             value={formatMoney(summary.salesAfterExpenses)}
           />
@@ -289,17 +291,19 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
             </span>
           </div>
           {closingTotal === 0 ? (
-            <p className="empty-state">No hay cierres confirmados en este período.</p>
+            <p className="empty-state">
+              No hay cierres confirmados en este período.
+            </p>
           ) : (
             <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
                     <th scope="col">Fecha</th>
-                    <th scope="col">Reporte Z neto</th>
+                    <th scope="col">Ventas</th>
                     <th scope="col">Pedidos Ya</th>
                     <th scope="col">Total banco</th>
-                    <th scope="col">Efectivo neto</th>
+                    <th scope="col">Caja esperada</th>
                     <th scope="col">Salidas de caja</th>
                     <th scope="col">Estado</th>
                   </tr>
@@ -314,7 +318,9 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
                       <td>{formatMoney(closing.cash_total)}</td>
                       <td>{formatMoney(closing.cash_outflow_total)}</td>
                       <td>
-                        {closing.status === "corrected" ? "Corregido" : "Confirmado"}
+                        {closing.status === "corrected"
+                          ? "Corregido"
+                          : "Confirmado"}
                       </td>
                     </tr>
                   ))}
@@ -323,7 +329,10 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
             </div>
           )}
           {closingTotal > 0 ? (
-            <nav aria-label="Paginación de cierres del informe" className="reports-pagination">
+            <nav
+              aria-label="Paginación de cierres del informe"
+              className="reports-pagination"
+            >
               <span>
                 {closingOffset + 1}–
                 {Math.min(closingOffset + pageSize, closingTotal)} de{" "}
@@ -422,7 +431,10 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
             </div>
           )}
           {supplierTotal > 0 ? (
-            <nav aria-label="Paginación de gastos por proveedor" className="reports-pagination">
+            <nav
+              aria-label="Paginación de gastos por proveedor"
+              className="reports-pagination"
+            >
               <span>
                 {supplierOffset + 1}–
                 {Math.min(supplierOffset + pageSize, supplierTotal)} de{" "}
@@ -470,11 +482,11 @@ export default async function ReportsPage({ searchParams }: ReportsPageProps) {
         <section className="dashboard-card">
           <h2>Alcance del informe</h2>
           <p>
-            Los cierres usan la fecha de operación; los gastos usan la fecha
-            en que se incurrió en ellos y se restan del Reporte Z neto del
-            período. Los pagos se agrupan por fecha efectiva. Facturas de
-            proveedor y pagos se reportan separados de los gastos. El
-            informe no calcula utilidad neta.
+            Los cierres usan la fecha de operación; los gastos usan la fecha en
+            que se incurrió en ellos y se restan de las ventas del período. Los
+            pagos se agrupan por fecha efectiva. Facturas de proveedor y pagos
+            se reportan separados de los gastos. El informe no calcula utilidad
+            neta.
           </p>
         </section>
       </div>

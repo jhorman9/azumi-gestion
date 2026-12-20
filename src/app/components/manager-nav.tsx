@@ -1,8 +1,5 @@
-import {
-  CookingPot,
-  LogOut,
-  Store,
-} from "lucide-react";
+import { isPreview } from "@/lib/security/origin";
+import { CookingPot, LogOut, Store } from "lucide-react";
 import { SidebarLink } from "@/app/components/sidebar-link";
 import { SidebarToggle } from "@/app/components/sidebar-toggle";
 import { hasPermission } from "@/lib/auth/roles";
@@ -29,7 +26,7 @@ export function ManagerNav({
           </span>
           <span className="sidebar-brand-copy">
             <strong>AZUMI</strong>
-            <small>GESTIÓN</small>
+            <small>{isPreview() ? "PRUEBAS" : "GESTIÓN"}</small>
           </span>
         </div>
 
@@ -73,6 +70,9 @@ export function ManagerNav({
               </SidebarLink>
               <SidebarLink href="/dashboard/bills" icon="bills">
                 Cuentas por pagar
+              </SidebarLink>
+              <SidebarLink href="/dashboard/treasury" icon="bills">
+                Bancos y cobros
               </SidebarLink>
               <SidebarLink href="/dashboard/reports" icon="reports">
                 Informes

@@ -6,23 +6,21 @@ import { hasPermission } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/finance/audit";
 import {
   calculateClosingTotals,
+  type ClosingPaymentChannel,
+  hasDifference,
   collectClosingFormFields,
 } from "@/lib/finance/closing";
 import { formFields } from "@/lib/finance/form";
-import {
-  closingAdjustmentTypes,
-  paymentMethods,
-} from "@/lib/finance/money";
+import { closingAdjustmentTypes, paymentMethods } from "@/lib/finance/money";
 import { getDbPool } from "@/lib/db";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
+import { saveReconciliation } from "@/lib/finance/reconciliation";
 import { closingFormSchema } from "@/lib/validation/finance";
 
 interface ClosingRow extends RowDataPacket {
   id: string | number;
   operation_date: string;
+  revision: number;
   reported_sales_total: string;
   gross_reported_sales_total: string;
   pedidos_ya_total: string;
@@ -48,7 +46,7 @@ interface AdjustmentRow extends RowDataPacket {
 
 interface ChannelPaymentRow extends RowDataPacket {
   payment_type: "credit_card" | "clave";
-  payment_channel: "pos" | "bac" | "banesco" | "yappy" | "ach";
+  payment_channel: ClosingPaymentChannel;
   amount: string;
 }
 
@@ -77,7 +75,10 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   const actor = await getCurrentUser();
@@ -120,6 +121,9 @@ export async function POST(
   }
 
   const totals = calculateClosingTotals({
+    openingCash: parsed.data.opening_cash,
+    posTotal: parsed.data.pos_total,
+    countedCash: parsed.data.counted_cash,
     pedidosYaTotal: parsed.data.pedidos_ya_total,
     cashTotal: parsed.data.cash_total,
     channelPayments: parsed.data.channel_payments,
@@ -131,6 +135,13 @@ export async function POST(
     return redirectToClosing(request, id, "error=invalid");
   }
 
+  if (
+    parsed.data.action !== "save" &&
+    hasDifference(totals) &&
+    actor.role !== "admin"
+  ) {
+    return redirectToClosing(request, id, "error=review");
+  }
   let connection: PoolConnection | undefined;
   let transactionStarted = false;
 
@@ -142,7 +153,7 @@ export async function POST(
     const [closingRows] = await connection.execute<ClosingRow[]>(
       `SELECT id, DATE_FORMAT(operation_date, '%Y-%m-%d') AS operation_date,
               reported_sales_total, gross_reported_sales_total,
-              pedidos_ya_total, cash_total, gross_cash_total, status, notes,
+              pedidos_ya_total, cash_total, gross_cash_total, tips_total, revision, opening_cash, pos_total, counted_cash, cash_difference, sales_difference, difference_reason, status, notes,
               confirmed_by,
               DATE_FORMAT(confirmed_at, '%Y-%m-%d %H:%i:%s') AS confirmed_at
        FROM daily_closings
@@ -158,6 +169,11 @@ export async function POST(
       return redirectToClosing(request, id, "error=not-found");
     }
 
+    if (closing.revision !== parsed.data.revision) {
+      await connection.rollback();
+      transactionStarted = false;
+      return redirectToClosing(request, id, "error=stale");
+    }
     const isCorrection = parsed.data.action === "correct";
 
     if (
@@ -181,21 +197,21 @@ export async function POST(
        WHERE daily_closing_id = ?`,
       [id],
     );
-    const [oldChannelPayments] =
-      await connection.execute<ChannelPaymentRow[]>(
-        `SELECT payment_type, payment_channel, amount
+    const [oldChannelPayments] = await connection.execute<ChannelPaymentRow[]>(
+      `SELECT payment_type, payment_channel, amount
          FROM daily_closing_channel_payments
          WHERE daily_closing_id = ?`,
-        [id],
-      );
+      [id],
+    );
     const [oldCashOutflows] = await connection.execute<CashOutflowRow[]>(
-      `SELECT line_number, description, amount
+      `SELECT line_number, description, amount, kind, supplier_id
        FROM daily_closing_cash_outflows
        WHERE daily_closing_id = ?
        ORDER BY line_number`,
       [id],
     );
     const beforeData = {
+      ...closing,
       operation_date: closing.operation_date,
       reported_sales_total: closing.reported_sales_total,
       gross_reported_sales_total: closing.gross_reported_sales_total,
@@ -253,47 +269,32 @@ export async function POST(
         `INSERT INTO daily_closing_channel_payments
           (daily_closing_id, payment_type, payment_channel, amount)
          VALUES (?, ?, ?, ?)`,
-        [
-          id,
-          payment.payment_type,
-          payment.payment_channel,
-          payment.amount,
-        ],
+        [id, payment.payment_type, payment.payment_channel, payment.amount],
       );
     }
 
-    await connection.execute(
-      "DELETE FROM daily_closing_cash_outflows WHERE daily_closing_id = ?",
-      [id],
+    const reconciliation = await saveReconciliation(
+      connection,
+      id,
+      actor.id,
+      parsed.data,
+      totals,
     );
-    for (const [index, outflow] of parsed.data.cash_outflows.entries()) {
-      if (outflow.description === null) {
-        continue;
-      }
-
-      await connection.execute(
-        `INSERT INTO daily_closing_cash_outflows
-          (daily_closing_id, line_number, description, amount)
-         VALUES (?, ?, ?, ?)`,
-        [id, index + 1, outflow.description, outflow.amount],
-      );
-    }
-
-    const [newChannelPayments] =
-      await connection.execute<ChannelPaymentRow[]>(
-        `SELECT payment_type, payment_channel, amount
+    const [newChannelPayments] = await connection.execute<ChannelPaymentRow[]>(
+      `SELECT payment_type, payment_channel, amount
          FROM daily_closing_channel_payments
          WHERE daily_closing_id = ?`,
-        [id],
-      );
+      [id],
+    );
     const [newCashOutflows] = await connection.execute<CashOutflowRow[]>(
-      `SELECT line_number, description, amount
+      `SELECT line_number, description, amount, kind, supplier_id
        FROM daily_closing_cash_outflows
        WHERE daily_closing_id = ?
        ORDER BY line_number`,
       [id],
     );
     const afterData = {
+      ...reconciliation,
       operation_date: parsed.data.operation_date,
       reported_sales_total: totals.reportedSalesTotal,
       gross_reported_sales_total: totals.grossReportedSalesTotal,

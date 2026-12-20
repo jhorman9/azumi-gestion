@@ -78,7 +78,6 @@ export function PayrollBuilder({
 
   const totalRegular = sumMoney(calculated.map((line) => line.regularAmount));
   const totalOvertime = sumMoney(calculated.map((line) => line.overtimeAmount));
-  const totalGross = sumMoney(calculated.map((line) => line.grossAmount));
   const totalEducational = sumMoney(calculated.map((line) => line.educationalAmount));
   const totalSocial = sumMoney(calculated.map((line) => line.socialSecurityAmount));
   const totalDeductions = sumMoney(calculated.map((line) => line.otherDeductions));

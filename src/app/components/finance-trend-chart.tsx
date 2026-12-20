@@ -16,7 +16,7 @@ const plotBottom = 224;
 const plotHeight = plotBottom - plotTop;
 const plotWidth = plotRight - plotLeft;
 const series = [
-  { key: "salesTotal", label: "Reporte Z neto de cierres", color: "#b4232c" },
+  { key: "salesTotal", label: "Ventas de cierres", color: "#b4232c" },
   {
     key: "expenseIncurred",
     label: "Gastos (se restan del período)",
@@ -86,8 +86,7 @@ export function FinanceTrendChart({
       }, max),
     BigInt(0),
   );
-  const chartMax =
-    maxAmount < BigInt(100) ? BigInt(100) : maxAmount;
+  const chartMax = maxAmount < BigInt(100) ? BigInt(100) : maxAmount;
   const hasData = maxAmount > BigInt(0);
   const tickIndexes = new Set<number>([0, points.length - 1]);
   const tickStep = Math.max(1, Math.ceil((points.length - 1) / 5));
@@ -97,7 +96,7 @@ export function FinanceTrendChart({
   }
 
   const activePoint =
-    activeIndex === null ? null : points[activeIndex] ?? null;
+    activeIndex === null ? null : (points[activeIndex] ?? null);
   const activeX =
     activeIndex === null ? null : xPosition(activeIndex, points.length);
 
@@ -156,10 +155,7 @@ export function FinanceTrendChart({
             setActiveIndex((current) =>
               Math.min(points.length - 1, (current ?? -1) + 1),
             );
-          } else if (
-            event.key === "ArrowLeft" ||
-            event.key === "ArrowDown"
-          ) {
+          } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
             event.preventDefault();
             setActiveIndex((current) =>
               Math.max(0, (current ?? points.length) - 1),
@@ -185,20 +181,15 @@ export function FinanceTrendChart({
         }}
         onPointerMove={(event) => {
           const index = pointIndexFromPointer(event);
-          setActiveIndex((current) =>
-            current === index ? current : index,
-          );
+          setActiveIndex((current) => (current === index ? current : index));
         }}
         role="group"
         tabIndex={hasData ? 0 : -1}
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
       >
-        <title>
-          Tendencia de Reporte Z neto y gastos del período seleccionado
-        </title>
+        <title>Tendencia de Ventas y gastos del período seleccionado</title>
         <desc>
-          Compara Reporte Z neto de los cierres y gastos por fecha del gasto,
-          por{" "}
+          Compara Ventas de los cierres y gastos por fecha del gasto, por{" "}
           {granularity === "day" ? "día" : "mes"}.
         </desc>
         {[0, 1, 2, 3, 4].map((step) => {

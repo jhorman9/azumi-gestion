@@ -6,10 +6,7 @@ import { hasPermission } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/finance/audit";
 import { formFields } from "@/lib/finance/form";
 import { getDbPool } from "@/lib/db";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
 import { expenseStatusSchema } from "@/lib/validation/finance";
 
 interface ExpenseRow extends RowDataPacket {
@@ -34,7 +31,10 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   const actor = await getCurrentUser();
@@ -73,7 +73,7 @@ export async function POST(
       `SELECT id, supplier_id, DATE_FORMAT(incurred_on, '%Y-%m-%d') AS incurred_on,
               amount, payment_method, status, archived_at
        FROM expenses
-       WHERE id = ?
+       WHERE id = ? AND source_closing_id IS NULL
        FOR UPDATE`,
       [id],
     );

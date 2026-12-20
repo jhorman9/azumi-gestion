@@ -27,6 +27,8 @@ interface SupplierOptionRow extends RowDataPacket {
 }
 
 interface ExpenseRow extends RowDataPacket {
+  source_closing_id: number | null;
+  paid_on: string;
   id: string | number;
   supplier_id: string | number;
   incurred_on: string;
@@ -76,6 +78,7 @@ function errorMessage(code?: string): string | undefined {
     invalid: "Revisa los datos del gasto y selecciona un proveedor activo.",
     "not-found": "No se encontró el gasto.",
     locked: "La acción no está permitida para el estado actual del gasto.",
+    repeated: "Este formulario ya se procesó. Revisa el historial antes de registrar otro pago.",
     failed: "No fue posible guardar los cambios.",
   };
   return messages[code] ?? "Ocurrió un error.";
@@ -87,6 +90,7 @@ function ExpenseFields({
   supplierId = "",
   incurredOn,
   amount = "",
+  paidOn = today,
   paymentMethod = "cash",
 }: {
   suppliers: SupplierOptionRow[];
@@ -94,6 +98,7 @@ function ExpenseFields({
   supplierId?: string;
   incurredOn: string;
   amount?: string;
+  paidOn?: string;
   paymentMethod?: keyof typeof expensePaymentMethodLabels;
 }) {
   return (
@@ -129,6 +134,16 @@ function ExpenseFields({
           </small>
         </label>
         <label>
+          Fecha real de pago
+          <input
+            type="date"
+            name="paid_on"
+            defaultValue={paidOn}
+            max={today}
+            required
+          />
+        </label>
+        <label>
           Cantidad gastada
           <input
             defaultValue={amount}
@@ -145,11 +160,13 @@ function ExpenseFields({
         <label>
           Cómo se pagó
           <select defaultValue={paymentMethod} name="payment_method" required>
-            {Object.entries(expensePaymentMethodLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(expensePaymentMethodLabels).map(
+              ([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ),
+            )}
           </select>
           <small className="field-hint">
             Elige el medio utilizado para pagar.
@@ -186,33 +203,33 @@ export default async function ExpensesPage({
     monthlySalesRows,
     payablesSummary,
   ] = await Promise.all([
-      pool.execute<SupplierOptionRow[]>(
-        `SELECT id, legal_name
+    pool.execute<SupplierOptionRow[]>(
+      `SELECT id, legal_name
          FROM suppliers
          WHERE is_active = 1
          ORDER BY legal_name`,
-      ),
-      pool.execute<CountRow[]>(
-        `SELECT COUNT(*) AS total
+    ),
+    pool.execute<CountRow[]>(
+      `SELECT COUNT(*) AS total
          FROM expenses
          WHERE archived_at ${archiveFilter}`,
-      ),
-      pool.execute<ExpenseMonthlySummaryRow[]>(
-        `SELECT COUNT(*) AS total_count,
+    ),
+    pool.execute<ExpenseMonthlySummaryRow[]>(
+      `SELECT COUNT(*) AS total_count,
                 COALESCE(SUM(amount), 0.00) AS total_amount
         FROM expenses
         WHERE status = 'paid'
           AND incurred_on BETWEEN ? AND ?`,
-        [monthRange.start, monthRange.end],
-      ),
-      pool.execute<MonthlySalesRow[]>(
-        `SELECT COALESCE(SUM(reported_sales_total), 0.00) AS total_amount
+      [monthRange.start, monthRange.end],
+    ),
+    pool.execute<MonthlySalesRow[]>(
+      `SELECT COALESCE(SUM(COALESCE(pos_total,gross_reported_sales_total)), 0.00) AS total_amount
         FROM daily_closings
         WHERE status IN ('confirmed', 'corrected')
           AND operation_date BETWEEN ? AND ?`,
-        [monthRange.start, monthRange.end],
-      ),
-      getPayablesSummary(pool),
+      [monthRange.start, monthRange.end],
+    ),
+    getPayablesSummary(pool),
   ]);
   const expenseTotal = Number(expenseCounts[0][0]?.total ?? 0);
   const monthlySummary = monthlyExpenseRows[0][0];
@@ -233,6 +250,7 @@ export default async function ExpensesPage({
   const [expenseRows] = await pool.execute<ExpenseRow[]>(
     `SELECT e.id,
             DATE_FORMAT(e.incurred_on, '%Y-%m-%d') AS incurred_on,
+            e.source_closing_id,DATE_FORMAT(DATE_SUB(e.paid_at,INTERVAL 5 HOUR),'%Y-%m-%d') AS paid_on,
             e.supplier_id, e.amount, e.payment_method, e.status, e.archived_at,
             s.legal_name AS supplier_name,
             a.action AS last_action,
@@ -315,15 +333,14 @@ export default async function ExpensesPage({
             </form>
           </div>
           <p className="expense-monthly-context">
-            Compara el Reporte Z de los cierres confirmados o corregidos con
-            los gastos pagados por fecha del gasto. Los gastos no modifican
-            cierres.
+            Compara el Reporte Z de los cierres confirmados o corregidos con los
+            gastos pagados por fecha del gasto. Los gastos no modifican cierres.
           </p>
           <div className="expense-monthly-stat-grid">
             <article className="expense-monthly-stat">
-              <h3>Saldo total del período sin gastos</h3>
+              <h3>Ventas del período</h3>
               <strong>{formatMoney(monthlySales)}</strong>
-              <p>Reporte Z neto de los cierres del mes seleccionado.</p>
+              <p>Ventas de los cierres del mes seleccionado.</p>
             </article>
             <article className="expense-monthly-stat">
               <h3>Gastos pagados</h3>
@@ -338,12 +355,12 @@ export default async function ExpensesPage({
                 monthlyBalanceIsLoss ? " is-loss" : ""
               }`}
             >
-              <h3>Saldo total del período con gastos</h3>
+              <h3>Ventas menos gastos</h3>
               <strong>{formatMoney(monthlyBalance)}</strong>
               <p>
                 {monthlyBalanceIsLoss
-                  ? "El período registra una pérdida."
-                  : "Reporte Z neto menos todos los gastos pagados del mes."}
+                  ? "Los gastos registrados superan las ventas."
+                  : "Ventas menos todos los gastos pagados del mes."}
               </p>
             </article>
             <article className="expense-monthly-stat expense-monthly-stat-payables">
@@ -399,8 +416,8 @@ export default async function ExpensesPage({
             </div>
           </div>
           <p className="form-hint">
-            El gasto se restará del saldo del período por su fecha; no afecta
-            el efectivo ni el Reporte Z de un cierre diario.
+            El gasto se restará del saldo del período por su fecha; no afecta el
+            efectivo ni el Reporte Z de un cierre diario.
           </p>
           {supplierRows.length === 0 ? (
             <p className="form-hint">
@@ -412,7 +429,20 @@ export default async function ExpensesPage({
               method="post"
               className="finance-form"
             >
-              <ExpenseFields suppliers={supplierRows} today={today} incurredOn={today} />
+              <input
+                type="hidden"
+                name="operation_key"
+                value={crypto.randomUUID()}
+              />
+              <p>
+                Si pagaste desde la caja del día, registra la salida como gasto
+                en Cierres. Evita volver a ingresarla aquí.
+              </p>
+              <ExpenseFields
+                suppliers={supplierRows}
+                today={today}
+                incurredOn={today}
+              />
               <button type="submit">Registrar gasto</button>
             </form>
           )}
@@ -422,7 +452,9 @@ export default async function ExpensesPage({
           <div className="section-heading">
             <div>
               <p className="eyebrow">Movimientos</p>
-              <h2>{showArchived ? "Gastos archivados" : "Historial de gastos"}</h2>
+              <h2>
+                {showArchived ? "Gastos archivados" : "Historial de gastos"}
+              </h2>
             </div>
             {expenseRows.length > 0 ? (
               <span className="table-count">
@@ -430,7 +462,10 @@ export default async function ExpensesPage({
               </span>
             ) : null}
           </div>
-          <nav aria-label="Filtro del historial de gastos" className="expense-history-filters">
+          <nav
+            aria-label="Filtro del historial de gastos"
+            className="expense-history-filters"
+          >
             <Link
               aria-current={showArchived ? undefined : "page"}
               className={`button-secondary text-link${showArchived ? "" : " is-active"}`}
@@ -538,7 +573,14 @@ export default async function ExpensesPage({
                         </div>
                       </dl>
 
-                      {expense.status === "paid" ? (
+                      <p>Fecha de pago · {expense.paid_on}</p>
+                      {expense.source_closing_id ? (
+                        <Link
+                          href={`/dashboard/closings/${expense.source_closing_id}`}
+                        >
+                          Ver o corregir en el cierre de origen
+                        </Link>
+                      ) : expense.status === "paid" ? (
                         <div className="expense-actions">
                           <details className="expense-edit">
                             <summary className="button-secondary">
@@ -559,6 +601,7 @@ export default async function ExpensesPage({
                                 supplierId={String(expense.supplier_id)}
                                 incurredOn={expense.incurred_on}
                                 amount={expense.amount}
+                                paidOn={expense.paid_on}
                                 paymentMethod={expense.payment_method}
                               />
                               <button type="submit">Guardar cambios</button>
@@ -574,10 +617,7 @@ export default async function ExpensesPage({
                               type="hidden"
                               value={showArchived ? "restore" : "archive"}
                             />
-                            <button
-                              className="button-secondary"
-                              type="submit"
-                            >
+                            <button className="button-secondary" type="submit">
                               {showArchived
                                 ? "Restaurar al historial"
                                 : "Archivar gasto"}

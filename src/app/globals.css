@@ -898,6 +898,25 @@ code {
   min-width: 0;
 }
 
+.outflow-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  font-size: .875rem;
+}
+.closing-outflow-card .outflow-actions .remove-outflow {
+  color: #ac1a22;
+  background: transparent;
+  border: 1px solid #e6c7c7;
+  padding: .45rem .7rem;
+  min-height: 2.25rem;
+  font-size: .8rem;
+}
+.closing-outflow-card .outflow-actions .remove-outflow:hover {
+  background: #fff1f1;
+}
 .closing-outflow-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));

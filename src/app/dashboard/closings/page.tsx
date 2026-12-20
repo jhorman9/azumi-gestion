@@ -1,3 +1,4 @@
+import { closingSuppliers } from "@/lib/finance/reconciliation";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { RowDataPacket } from "mysql2";
@@ -15,6 +16,7 @@ export const instant = false;
 interface ClosingRow extends RowDataPacket {
   id: string | number;
   operation_date: string;
+  needs_review: number;
   reported_sales_total: string;
   pedidos_ya_total: string;
   cash_total: string;
@@ -132,7 +134,7 @@ export default async function ClosingsPage({
   const offset = (page - 1) * pageSize;
   const [closings] = await getDbPool().execute<ClosingRow[]>(
     `SELECT c.id, DATE_FORMAT(c.operation_date, '%Y-%m-%d') AS operation_date,
-            c.reported_sales_total, c.pedidos_ya_total, c.cash_total,
+            COALESCE(c.pos_total,c.gross_reported_sales_total) AS reported_sales_total, (c.sales_difference<>0 OR c.cash_difference<>0) AS needs_review, c.pedidos_ya_total, c.cash_total,
             COALESCE((
               SELECT SUM(o.amount)
               FROM daily_closing_cash_outflows o
@@ -187,9 +189,8 @@ export default async function ClosingsPage({
             <p>Realizado por: {user.name}</p>
           </div>
           <p>
-            Registra el Reporte Z, Pedidos Ya, el desglose bancario, las salidas
-            de caja y la propina total del día. Las salidas se restan del
-            efectivo y del Reporte Z; la propina se informa por separado.
+            Guarda la apertura como borrador. Al cierre compara los cobros con
+            el POS y cuenta el efectivo físico.
           </p>
         </div>
 
@@ -207,8 +208,10 @@ export default async function ClosingsPage({
         ) : null}
 
         <section className="dashboard-card">
-          <h2>Registrar cierre</h2>
+          <h2>Apertura y cierre</h2>
           <ClosingForm
+            suppliers={await closingSuppliers()}
+            canApprove={user.role === "admin"}
             actionUrl="/api/finance/closings"
             initial={emptyClosingFormDefaults(todayInPanama())}
             isDraft
@@ -217,7 +220,11 @@ export default async function ClosingsPage({
 
         <section className="dashboard-card">
           <h2>Historial de cierres</h2>
-          <form action="/dashboard/closings" className="inline-form" method="get">
+          <form
+            action="/dashboard/closings"
+            className="inline-form"
+            method="get"
+          >
             <label>
               Mes
               <input defaultValue={month} name="month" required type="month" />
@@ -246,10 +253,10 @@ export default async function ClosingsPage({
                 <thead>
                   <tr>
                     <th scope="col">Fecha</th>
-                    <th scope="col">Reporte Z neto</th>
+                    <th scope="col">Ventas</th>
                     <th scope="col">Pedidos Ya</th>
                     <th scope="col">Total banco</th>
-                    <th scope="col">Efectivo neto</th>
+                    <th scope="col">Caja esperada</th>
                     <th scope="col">Salidas de caja</th>
                     <th scope="col">Estado</th>
                     <th scope="col">Último cambio</th>
@@ -265,7 +272,13 @@ export default async function ClosingsPage({
                       <td>{formatMoney(closing.bank_total)}</td>
                       <td>{formatMoney(closing.cash_total)}</td>
                       <td>{formatMoney(closing.cash_outflow_total)}</td>
-                      <td>{statusLabels[closing.status]}</td>
+                      <td>
+                        {closing.needs_review
+                          ? closing.status === "draft"
+                            ? "En revisión"
+                            : "Diferencia aprobada"
+                          : statusLabels[closing.status]}
+                      </td>
                       <td>
                         <AuditLabel
                           action={closing.last_action}
@@ -287,7 +300,10 @@ export default async function ClosingsPage({
               </table>
             </div>
           )}
-          <nav aria-label="Paginación del historial" className="history-pagination">
+          <nav
+            aria-label="Paginación del historial"
+            className="history-pagination"
+          >
             <span>
               {totalRows === 0
                 ? "0 cierres"
@@ -303,7 +319,10 @@ export default async function ClosingsPage({
                   Anterior
                 </Link>
               ) : (
-                <span aria-disabled="true" className="history-pagination-disabled">
+                <span
+                  aria-disabled="true"
+                  className="history-pagination-disabled"
+                >
                   Anterior
                 </span>
               )}
@@ -319,7 +338,10 @@ export default async function ClosingsPage({
                   Siguiente
                 </Link>
               ) : (
-                <span aria-disabled="true" className="history-pagination-disabled">
+                <span
+                  aria-disabled="true"
+                  className="history-pagination-disabled"
+                >
                   Siguiente
                 </span>
               )}

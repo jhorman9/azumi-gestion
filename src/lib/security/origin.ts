@@ -1,18 +1,42 @@
 const productionOrigin = "https://admin.azumipty.com";
 
+export function deploymentOrigin(): string {
+  const value = process.env.APP_ORIGIN ?? productionOrigin;
+  const url = new URL(value);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("APP_ORIGIN must be an HTTPS origin.");
+  }
+  return url.origin;
+}
+
+export function isPreview() {
+  return deploymentOrigin() !== productionOrigin;
+}
+
+export function acceptsHost(host: string | null) {
+  if (process.env.NODE_ENV !== "production") return true;
+  return host?.toLowerCase() === new URL(deploymentOrigin()).host;
+}
+
 export function hasSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
-
-  if (!origin || !host) {
-    return false;
-  }
+  if (!origin || !host || !acceptsHost(host)) return false;
 
   try {
-    const originUrl = new URL(origin);
+    const url = new URL(origin);
     return (
-      (originUrl.protocol === "http:" || originUrl.protocol === "https:") &&
-      originUrl.host.toLowerCase() === host.toLowerCase()
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.origin === origin &&
+      url.host === host.toLowerCase() &&
+      (process.env.NODE_ENV !== "production" || origin === deploymentOrigin())
     );
   } catch {
     return false;
@@ -20,19 +44,11 @@ export function hasSameOrigin(request: Request): boolean {
 }
 
 export function getSameOriginUrl(request: Request, path: string): URL {
-  const redirectOrigin =
-    process.env.NODE_ENV === "production"
-      ? productionOrigin
-      : request.headers.get("origin");
-  if (!redirectOrigin) {
-    throw new Error("Cannot build a redirect without an origin.");
-  }
-
-  const expectedOrigin = new URL(redirectOrigin).origin;
+  if (!hasSameOrigin(request)) throw new Error("Unexpected request origin.");
+  const expectedOrigin = request.headers.get("origin")!;
   const destination = new URL(path, expectedOrigin);
   if (destination.origin !== expectedOrigin) {
     throw new Error("Redirect destination must remain on the request origin.");
   }
-
   return destination;
 }
