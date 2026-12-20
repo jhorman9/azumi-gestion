@@ -19,6 +19,7 @@ interface AuditRow extends RowDataPacket {
 
 const entityLabels: Record<string, string> = {
   daily_closing: "Cierre diario",
+  treasury: "Bancos y cobros",
   expense: "Gasto",
   supplier: "Proveedor",
   purchase_bill: "Factura de proveedor",

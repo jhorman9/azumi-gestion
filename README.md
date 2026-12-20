@@ -10,24 +10,40 @@ reportes por período, además de nómina con colaboradores, horas extra y
 descuentos automáticos. Los reportes separan ventas, gastos incurridos, pagos y
 obligaciones; no calculan utilidad neta.
 
-## Resumen financiero
+## Apertura, conciliación y tesorería
 
-El Dashboard muestra por mes o año:
+Antes de desplegar, aplica las migraciones 011 y 012 después de la 010.
+Usa un respaldo y verifica los cierres anteriores con los reportes del POS.
+Los informes históricos ahora muestran cobros brutos antes de salidas.
+Los importes guardados anteriormente se conservan.
 
-- **Saldo total sin gastos:** Reporte Z neto de los cierres confirmados o
-  corregidos del período.
-- **Gastos del período:** gastos pagados, agrupados por fecha del gasto.
-- **Saldo total con gastos:** saldo sin gastos menos los gastos del período;
-  puede ser negativo y no representa utilidad neta.
-- **Nómina pagada:** suma de pagos netos de nóminas pagadas según su fecha real
-  de pago en el período. Se informa aparte y no se resta automáticamente del saldo.
-- **Pagos pendientes y vencidos:** saldos actuales de facturas de proveedores,
-  independientes del rango seleccionado y del saldo del período.
+1. En Cierres, registra fecha y fondo inicial. Guarda la apertura y continúa
+   desde el borrador del historial. Hay un cierre por día.
+2. Usa Gasto de proveedor para una compra nueva pagada desde caja. Selecciona
+   proveedor, descripción e importe. El gasto aparece al confirmar el cierre.
+   Corrígelo desde el mismo cierre. Para un pago que ya ingresaste en Gastos,
+   Facturas o Nómina usa Pago ya registrado y anota su referencia. Esta opción
+   solo ajusta el arqueo y depende de que el registro original exista.
+3. Al cerrar, registra ventas en efectivo antes de salidas, banco, Pedidos Ya
+   y Reporte Z del POS con el mismo alcance. Excluye propinas. Cuenta el dinero
+   físico con el fondo. Justifica cualquier diferencia y guarda para revisión.
+   El rol admin puede aprobarla. Los borradores quedan fuera de ventas.
+4. Registra las liquidaciones electrónicas en Bancos y cobros cuando se
+   acrediten. Anota el bruto y la comisión una sola vez. Para transferencias
+   entre cuentas propias, actualiza los saldos al cierre sin crear un cobro.
+5. Registra cada saldo bancario al final del día, usando siempre el mismo
+   alias. El resumen suma los saldos de la última fecha informada y la caja
+   solo si coinciden las fechas. No hay conexión automática con los bancos.
 
-Los gastos reducen el saldo del período, pero no modifican cierres diarios. Las
-salidas de caja registradas dentro de un cierre sí reducen el efectivo y el
-Reporte Z de ese cierre. Los pagos de facturas reducen el saldo por pagar y no
-se registran de nuevo como gastos.
+Ejemplo de control con fondo 100, efectivo de ventas 500, cobros electrónicos
+850, Pedidos Ya 150, POS 1500 y gasto de hielo 30. El efectivo esperado es
+570 y las ventas son 1500. Contar 550 produce un faltante de 20.
+
+Las ventas menos gastos son un indicador parcial. El flujo usa ventas en
+efectivo, abonos acreditados y salidas registradas por fecha de pago.
+Las salidas históricas sin clasificar quedan fuera del flujo. Revisa posibles
+duplicados previos. La utilidad requiere costos de inventario y personal.
+
 Las nóminas sin fecha real de pago no aparecen en los totales por período.
 No se admiten pagos nuevos para un colaborador y fecha real ya registrados;
 ni para una quincena trabajada ya pagada, aun con otra fecha de pago.

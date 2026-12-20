@@ -1,3 +1,4 @@
+import { todayInPanama } from "@/lib/finance/dates";
 import { z } from "zod";
 import {
   expensePaymentMethods,
@@ -6,6 +7,8 @@ import {
   moneyToCents,
 } from "@/lib/finance/money";
 import {
+  calculateClosingTotals,
+  hasDifference,
   cashOutflowSlots,
   closingPaymentChannels,
   closingPaymentTypes,
@@ -60,6 +63,8 @@ const optionalText = (max: number) =>
     .transform((value) => (value === "" ? null : value));
 
 const closingOutflowSchema = z.object({
+  kind: z.enum(["expense", "deposit", "advance", "withdrawal", "recorded", "other"]),
+  supplier_id: z.string().regex(/^(?:[1-9]\d{0,19})?$/),
   description: optionalText(200),
   amount: nonNegativeMoneySchema,
 });
@@ -67,7 +72,18 @@ const closingOutflowSchema = z.object({
 export const closingFormSchema = z
   .object({
     action: z.enum(["save", "confirm", "correct"]),
-    operation_date: businessDateSchema,
+    operation_date: businessDateSchema.refine(
+      (date) => date <= todayInPanama(),
+      "El cierre no puede tener fecha futura.",
+    ),
+    opening_cash: moneySchema,
+    revision: z
+      .string()
+      .regex(/^\d{1,10}$/)
+      .transform(Number),
+    pos_total: z.union([z.literal("").transform(() => null), moneySchema]),
+    counted_cash: z.union([z.literal("").transform(() => null), moneySchema]),
+    difference_reason: optionalText(500),
     pedidos_ya_total: nonNegativeMoneySchema,
     cash_total: nonNegativeMoneySchema,
     tips_total: nonNegativeMoneySchema,
@@ -106,16 +122,51 @@ export const closingFormSchema = z
       }
     });
 
-    const outflowTotal = value.cash_outflows.reduce(
-      (total, outflow) => total + moneyToCents(outflow.amount),
-      BigInt(0),
-    );
-    if (outflowTotal > moneyToCents(value.cash_total)) {
+    for (const [index, row] of value.cash_outflows.entries()) {
+      if (
+        (row.kind === "expense") !== Boolean(row.supplier_id) ||
+        (row.kind !== "other" && !row.description)
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["cash_outflows", index],
+          message:
+            "Salida " +
+            (index + 1) +
+            ": completa la salida y selecciona proveedor solo para gastos.",
+        });
+      }
+    }
+    const totals = calculateClosingTotals({
+      openingCash: value.opening_cash,
+      posTotal: value.pos_total,
+      countedCash: value.counted_cash,
+      cashTotal: value.cash_total,
+      pedidosYaTotal: value.pedidos_ya_total,
+      tipsTotal: value.tips_total,
+      channelPayments: value.channel_payments,
+      cashOutflows: value.cash_outflows,
+    });
+    if (!totals)
       context.addIssue({
         code: "custom",
-        message: "Las salidas de caja no pueden superar el efectivo contado.",
         path: ["cash_outflows"],
+        message: "Revisa los límites de importes y el efectivo disponible.",
       });
+    if (value.action !== "save") {
+      if (value.pos_total === null || value.counted_cash === null)
+        context.addIssue({
+          code: "custom",
+          path: [value.pos_total === null ? "pos_total" : "counted_cash"],
+          message:
+            "Completa el Reporte Z y el efectivo físico antes de confirmar.",
+        });
+      if (totals && hasDifference(totals) && !value.difference_reason)
+        context.addIssue({
+          code: "custom",
+          path: ["difference_reason"],
+          message: "Justifica las diferencias de caja o ventas.",
+        });
     }
   });
 
@@ -128,7 +179,9 @@ export const supplierSchema = z.object({
     .trim()
     .transform((value) => (value === "" ? null : value.toLowerCase()))
     .refine(
-      (value) => value === null || (value.length <= 190 && z.email().safeParse(value).success),
+      (value) =>
+        value === null ||
+        (value.length <= 190 && z.email().safeParse(value).success),
       "Ingresa un correo válido.",
     ),
   notes: optionalText(2000),
@@ -138,7 +191,12 @@ export const recordStatusSchema = z.object({
   is_active: z.enum(["0", "1"]),
 });
 
+const paidOn = businessDateSchema.refine(
+  (value) => value <= todayInPanama(),
+  "La fecha de pago no puede ser futura.",
+);
 export const expenseSchema = z.object({
+  paid_on: paidOn,
   supplier_id: z.string().regex(/^[1-9]\d{0,19}$/),
   incurred_on: businessDateSchema,
   amount: positiveMoneySchema,
@@ -168,7 +226,12 @@ export const billSchema = z
     }
   });
 
+export const createExpenseSchema = expenseSchema.extend({
+  operation_key: z.uuid(),
+});
 export const billPaymentSchema = z.object({
+  paid_on: paidOn,
+  operation_key: z.uuid(),
   amount: positiveMoneySchema,
   payment_method: z.enum(paymentMethods),
   reference: optionalText(120),

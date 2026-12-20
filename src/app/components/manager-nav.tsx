@@ -1,8 +1,4 @@
-import {
-  CookingPot,
-  LogOut,
-  Store,
-} from "lucide-react";
+import { CookingPot, LogOut, Store } from "lucide-react";
 import { SidebarLink } from "@/app/components/sidebar-link";
 import { SidebarToggle } from "@/app/components/sidebar-toggle";
 import { hasPermission } from "@/lib/auth/roles";
@@ -73,6 +69,9 @@ export function ManagerNav({
               </SidebarLink>
               <SidebarLink href="/dashboard/bills" icon="bills">
                 Cuentas por pagar
+              </SidebarLink>
+              <SidebarLink href="/dashboard/treasury" icon="bills">
+                Bancos y cobros
               </SidebarLink>
               <SidebarLink href="/dashboard/reports" icon="reports">
                 Informes

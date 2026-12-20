@@ -1,3 +1,4 @@
+import { closingSuppliers } from "@/lib/finance/reconciliation";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
@@ -9,6 +10,8 @@ import { requirePermission } from "@/lib/auth/roles";
 import { getDbPool } from "@/lib/db";
 import {
   calculateClosingTotals,
+  differenceLabel,
+  movementLabels,
   closingPaymentChannelLabels,
   closingPaymentChannels,
   closingPaymentTypeLabels,
@@ -16,11 +19,7 @@ import {
   cashOutflowSlots,
   type ClosingFormDefaults,
 } from "@/lib/finance/closing";
-import {
-  formatMoney,
-  moneyToCents,
-  sumMoney,
-} from "@/lib/finance/money";
+import { formatMoney, sumMoney } from "@/lib/finance/money";
 import {
   adjustmentLabels,
   closingAdjustmentTypes,
@@ -31,6 +30,13 @@ import {
 export const instant = false;
 
 interface ClosingRow extends RowDataPacket {
+  revision: number;
+  opening_cash: string | null;
+  counted_cash: string | null;
+  pos_total: string | null;
+  sales_difference: string | null;
+  cash_difference: string | null;
+  difference_reason: string | null;
   id: string | number;
   operation_date: string;
   reported_sales_total: string;
@@ -51,6 +57,8 @@ interface ChannelPaymentRow extends RowDataPacket {
 }
 
 interface CashOutflowRow extends RowDataPacket {
+  kind: keyof typeof movementLabels;
+  supplier_id: number | null;
   line_number: number;
   description: string;
   amount: string;
@@ -121,7 +129,7 @@ export default async function ClosingDetailPage({
     `SELECT c.id, DATE_FORMAT(c.operation_date, '%Y-%m-%d') AS operation_date,
             c.reported_sales_total, c.gross_reported_sales_total,
             c.pedidos_ya_total, c.cash_total, c.gross_cash_total,
-            c.tips_total,
+            c.tips_total,c.revision,c.opening_cash,c.counted_cash,c.pos_total,c.sales_difference,c.cash_difference,c.difference_reason,
             c.status, c.notes,
             u.name AS created_by_name
      FROM daily_closings c
@@ -150,7 +158,7 @@ export default async function ClosingDetailPage({
       [id],
     ),
     pool.execute<CashOutflowRow[]>(
-      `SELECT line_number, description, amount
+      `SELECT line_number, description, amount,kind,supplier_id
        FROM daily_closing_cash_outflows
        WHERE daily_closing_id = ?
        ORDER BY line_number`,
@@ -189,6 +197,11 @@ export default async function ClosingDetailPage({
     cashOutflows.map((outflow) => [outflow.line_number, outflow]),
   );
   const initial: ClosingFormDefaults = {
+    opening_cash: closing.opening_cash ?? "0.00",
+    pos_total: closing.pos_total ?? "",
+    counted_cash: closing.counted_cash ?? "",
+    difference_reason: closing.difference_reason ?? "",
+    revision: closing.revision,
     operation_date: closing.operation_date,
     reported_sales_total: closing.gross_reported_sales_total,
     pedidos_ya_total: closing.pedidos_ya_total,
@@ -205,6 +218,8 @@ export default async function ClosingDetailPage({
     cashOutflows: Array.from({ length: cashOutflowSlots }, (_, index) => {
       const outflow = outflowsByLine.get(index + 1);
       return {
+        kind: outflow?.kind ?? "other",
+        supplier_id: String(outflow?.supplier_id ?? ""),
         description: outflow?.description ?? "",
         amount: outflow?.amount ?? "0.00",
       };
@@ -212,6 +227,9 @@ export default async function ClosingDetailPage({
     notes: closing.notes ?? "",
   };
   const totals = calculateClosingTotals({
+    openingCash: initial.opening_cash,
+    posTotal: initial.pos_total,
+    countedCash: initial.counted_cash,
     pedidosYaTotal: initial.pedidos_ya_total,
     cashTotal: initial.cash_total,
     channelPayments: initial.channelPayments,
@@ -221,12 +239,8 @@ export default async function ClosingDetailPage({
   const cashOutflowTotal = sumMoney(
     cashOutflows.map((outflow) => outflow.amount),
   );
-  const bankTotal = sumMoney(
-    channelPayments.map((payment) => payment.amount),
-  );
-  const invalidExistingOutflows =
-    totals === null ||
-    moneyToCents(cashOutflowTotal) > moneyToCents(closing.gross_cash_total);
+  const bankTotal = sumMoney(channelPayments.map((payment) => payment.amount));
+  const invalidExistingOutflows = totals === null;
   const paramsValue = await searchParams;
   const error = firstValue(paramsValue.error);
   const updated = firstValue(paramsValue.updated);
@@ -318,11 +332,11 @@ export default async function ClosingDetailPage({
           <h2>Detalle del cierre</h2>
           <div className="closing-totals">
             <article>
-              <h3>Reporte Z original</h3>
+              <h3>Cobros desglosados</h3>
               <p>{formatMoney(closing.gross_reported_sales_total)}</p>
             </article>
             <article>
-              <h3>Efectivo contado</h3>
+              <h3>Ventas en efectivo</h3>
               <p>{formatMoney(closing.gross_cash_total)}</p>
             </article>
             <article>
@@ -349,9 +363,7 @@ export default async function ClosingDetailPage({
                   closingPaymentChannels.map((paymentChannel) => (
                     <tr key={`${paymentType}-${paymentChannel}`}>
                       <td>{closingPaymentTypeLabels[paymentType]}</td>
-                      <td>
-                        {closingPaymentChannelLabels[paymentChannel]}
-                      </td>
+                      <td>{closingPaymentChannelLabels[paymentChannel]}</td>
                       <td>
                         {formatMoney(
                           paymentAmounts.get(
@@ -373,11 +385,29 @@ export default async function ClosingDetailPage({
 
         <section className="dashboard-card">
           <h2>Salidas de caja y total del cierre</h2>
-          <p className="form-hint">
-            Las salidas de caja reducen el efectivo y el Reporte Z de este
-            cierre. Los gastos se registran y restan aparte en el saldo del
-            período.
-          </p>
+          {closing.opening_cash === null ? (
+            <p className="form-hint">
+              Histórico sin conciliación. Verifica el POS y el fondo antes de
+              corregir. Las salidas antiguas quedan sin clasificar.
+            </p>
+          ) : (
+            <>
+              <p>
+                Fondo inicial · {formatMoney(closing.opening_cash)} · Conteo
+                físico ·{" "}
+                {closing.counted_cash === null
+                  ? "Pendiente"
+                  : formatMoney(closing.counted_cash)}
+              </p>
+              <p>
+                Ventas · {differenceLabel(closing.sales_difference)} / Caja ·{" "}
+                {differenceLabel(closing.cash_difference)}
+              </p>
+              {closing.difference_reason && (
+                <p>Justificación · {closing.difference_reason}</p>
+              )}
+            </>
+          )}
           <div className="closing-totals">
             <article>
               <h3>Salidas de caja</h3>
@@ -385,19 +415,16 @@ export default async function ClosingDetailPage({
               <span>{cashOutflows.length} salida(s) registrada(s)</span>
             </article>
             <article>
-              <h3>Efectivo neto</h3>
+              <h3>Efectivo esperado</h3>
               <p>{formatMoney(closing.cash_total)}</p>
-              <span>
-                {formatMoney(closing.gross_cash_total)} menos salidas de caja
-              </span>
             </article>
             <article>
-              <h3>Total neto del cierre</h3>
-              <p>{formatMoney(closing.reported_sales_total)}</p>
-              <span>
-                {formatMoney(closing.gross_reported_sales_total)} menos salidas
-                de caja
-              </span>
+              <h3>Reporte Z del POS</h3>
+              <p>
+                {closing.pos_total === null
+                  ? "Sin verificar"
+                  : formatMoney(closing.pos_total)}
+              </p>
             </article>
             <article>
               <h3>Propina del día</h3>
@@ -422,7 +449,9 @@ export default async function ClosingDetailPage({
                   {cashOutflows.map((outflow) => (
                     <tr key={outflow.line_number}>
                       <td>{outflow.line_number}</td>
-                      <td>{outflow.description}</td>
+                      <td>
+                        {movementLabels[outflow.kind]} · {outflow.description}
+                      </td>
                       <td>{formatMoney(outflow.amount)}</td>
                     </tr>
                   ))}
@@ -441,6 +470,8 @@ export default async function ClosingDetailPage({
             </p>
           ) : null}
           <ClosingForm
+            suppliers={await closingSuppliers()}
+            canApprove={user.role === "admin"}
             actionUrl={`/api/finance/closings/${encodeURIComponent(id)}`}
             initial={initial}
             isDraft={isDraft}
@@ -448,9 +479,8 @@ export default async function ClosingDetailPage({
           />
           {totals ? (
             <p className="account-info">
-              Total actual — Ventas / Reporte Z:{" "}
-              {formatMoney(totals.reportedSalesTotal)} · Banco:{" "}
-              {formatMoney(totals.bankTotal)} · Dinero:{" "}
+              Ventas de referencia: {formatMoney(totals.reportedSalesTotal)} ·
+              Banco: {formatMoney(totals.bankTotal)} · Dinero:{" "}
               {formatMoney(totals.cashTotal)} · Propinas:{" "}
               {formatMoney(totals.tipsTotal)}
             </p>

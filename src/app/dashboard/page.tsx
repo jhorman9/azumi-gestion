@@ -20,9 +20,14 @@ import {
   isValidBusinessMonth,
   isValidBusinessYear,
 } from "@/lib/finance/dates";
-import { formatMoney } from "@/lib/finance/money";
+import {
+  formatMoney,
+  sumMoney,
+  subtractMoneyAllowNegative,
+} from "@/lib/finance/money";
 import {
   getFinanceSummary,
+  getTreasurySummary,
   getFinanceTrend,
 } from "@/lib/finance/report";
 import { requirePermission } from "@/lib/auth/roles";
@@ -70,11 +75,21 @@ export default async function DashboardPage({
         ? currentRange
         : businessMonthRange(month);
   const pool = getDbPool();
-  const [summary, trend, payrollPaid] = await Promise.all([
+  const [summary, trend, payrollPaid, treasury] = await Promise.all([
     getFinanceSummary(pool, range),
     getFinanceTrend(pool, range, period === "year" ? "month" : "day"),
     getPayrollPaidTotal(pool, range),
+    getTreasurySummary(pool, range),
   ]);
+  const { period: flow, balances, latest } = treasury;
+  const incoming = sumMoney([flow.cash_sales, flow.credited]);
+  const outgoing = sumMoney([
+    summary.expensePaid,
+    summary.supplierPayments,
+    payrollPaid,
+    flow.other_out,
+  ]);
+  const netFlow = subtractMoneyAllowNegative(incoming, outgoing);
 
   return (
     <main className="dashboard-page">
@@ -147,34 +162,42 @@ export default async function DashboardPage({
             </Link>
           ) : null}
           <p>
-            El resumen incluye el período calendario completo: del{" "}
-            {range.start} al {range.end}.
+            El resumen incluye el período calendario completo: del {range.start}{" "}
+            al {range.end}.
           </p>
         </form>
+        {Number(flow.pending) > 0 && (
+          <p className="form-error">
+            <Link href="/dashboard/closings">
+              Revisar cierres con diferencias · {flow.pending}
+            </Link>
+          </p>
+        )}
+        <h2>Ventas y gastos del período</h2>
         <section aria-label="Indicadores del período" className="metric-grid">
           <MetricCard
-            hint="Reporte Z neto del período antes de restar los gastos"
+            hint="Reporte Z confirmado o corregido. Los históricos usan cobros brutos."
             icon={CircleDollarSign}
-            label="Saldo total sin gastos"
+            label="Ventas del período"
             tone="blue"
             value={formatMoney(summary.salesTotal)}
           />
           <MetricCard
-            hint="Gastos pagados por fecha del gasto; se restan del saldo"
+            hint="Gastos registrados por fecha de consumo"
             icon={ReceiptText}
             label="Gastos del período"
             tone="amber"
             value={formatMoney(summary.expenseIncurred)}
           />
           <MetricCard
-            hint="Saldo sin gastos menos los gastos del período; puede ser negativo"
+            hint="Resultado parcial. Excluye nómina, compras a crédito y comisiones bancarias."
             icon={CircleDollarSign}
-            label="Saldo total con gastos"
+            label="Ventas menos gastos"
             tone={summary.salesAfterExpenses.startsWith("-") ? "red" : "green"}
             value={formatMoney(summary.salesAfterExpenses)}
           />
           <MetricCard
-            hint="Pagos netos con fecha real; no se restan del saldo automáticamente"
+            hint="Pagos netos con fecha real incluidos en el flujo"
             icon={BriefcaseBusiness}
             label="Nómina pagada"
             tone="violet"
@@ -195,6 +218,93 @@ export default async function DashboardPage({
             value={formatMoney(summary.overduePayables)}
           />
         </section>
+        <section className="dashboard-card">
+          <div className="section-heading">
+            <h2>Flujo de dinero registrado</h2>
+            <Link href="/dashboard/treasury">Bancos y cobros</Link>
+          </div>
+          <div className="closing-totals">
+            <article>
+              <h3>Entradas</h3>
+              <p>{formatMoney(incoming)}</p>
+              <span>
+                Efectivo de ventas {formatMoney(flow.cash_sales)} + abonos
+                electrónicos netos {formatMoney(flow.credited)}
+              </span>
+            </article>
+            <article>
+              <h3>Salidas</h3>
+              <p>{formatMoney(outgoing)}</p>
+              <span>
+                Gastos pagados {formatMoney(summary.expensePaid)} · Abonos a
+                proveedores {formatMoney(summary.supplierPayments)} · Nómina{" "}
+                {formatMoney(payrollPaid)} · Otras salidas{" "}
+                {formatMoney(flow.other_out)}
+              </span>
+            </article>
+            <article>
+              <h3>Variación registrada</h3>
+              <p>{formatMoney(netFlow)}</p>
+              <span>
+                Excluye fondos de apertura, depósitos internos y propinas.
+              </span>
+            </article>
+          </div>
+          <p className="form-hint">
+            Ventas de Pedidos Ya · {formatMoney(flow.delivery)}. Comisiones ya
+            descontadas de abonos · {formatMoney(flow.fees)}. Registra cada
+            liquidación bancaria para completar el flujo. Los descuadres físicos
+            requieren revisión.
+          </p>
+          {Number(flow.legacy_count) > 0 && (
+            <p className="form-hint">
+              Hay {flow.legacy_count} cierres históricos sin conciliación. Sus
+              salidas antiguas sin clasificar se excluyen del flujo para evitar
+              duplicar gastos.
+            </p>
+          )}
+          <h3>Últimos saldos verificados del período</h3>
+          <p>
+            {latest
+              ? "Caja física · " +
+                latest.day +
+                " · " +
+                formatMoney(latest.counted_cash)
+              : "Sin arqueo confirmado."}
+          </p>
+          {balances.length ? (
+            <>
+              <p>
+                Bancos · {balances[0].day} ·{" "}
+                {formatMoney(sumMoney(balances.map((row) => row.amount)))}
+              </p>
+              {balances.map((row) => (
+                <p key={row.account_name}>
+                  {row.account_name} · {formatMoney(row.amount)}
+                </p>
+              ))}
+              {latest?.day === balances[0].day && (
+                <p>
+                  <strong>
+                    Caja y cuentas informadas ·{" "}
+                    {formatMoney(
+                      sumMoney([
+                        latest.counted_cash,
+                        ...balances.map((row) => row.amount),
+                      ]),
+                    )}
+                  </strong>
+                </p>
+              )}
+            </>
+          ) : (
+            <p>Sin saldos bancarios verificados.</p>
+          )}
+          <p className="form-hint">
+            Solo se suman cuentas informadas el mismo día. Verifica que estén
+            todas antes de usar el total.
+          </p>
+        </section>
         <div className="dashboard-bottom-grid">
           <section className="dashboard-card">
             <div className="section-heading">
@@ -202,7 +312,10 @@ export default async function DashboardPage({
                 <p className="eyebrow">Vista financiera</p>
                 <h2>Evolución del período</h2>
               </div>
-              <ChartNoAxesCombined aria-hidden="true" className="section-heading-icon" />
+              <ChartNoAxesCombined
+                aria-hidden="true"
+                className="section-heading-icon"
+              />
             </div>
             <FinanceTrendChart
               granularity={period === "year" ? "month" : "day"}
@@ -220,7 +333,10 @@ export default async function DashboardPage({
                 <p className="eyebrow">Seguimiento</p>
                 <h2>Cuentas por pagar</h2>
               </div>
-              <WalletCards aria-hidden="true" className="section-heading-icon" />
+              <WalletCards
+                aria-hidden="true"
+                className="section-heading-icon"
+              />
             </div>
             <PayablesDonutChart
               outstanding={summary.outstandingPayables}

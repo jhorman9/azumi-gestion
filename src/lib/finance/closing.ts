@@ -34,12 +34,28 @@ export interface ClosingPayment {
   amount: string;
 }
 
+export const movementLabels = {
+  expense: "Gasto de proveedor",
+  withdrawal: "Retiro de socio",
+  deposit: "Depósito bancario",
+  advance: "Adelanto",
+  recorded: "Pago ya registrado en gastos, facturas o nómina",
+  other: "Otra salida sin gasto",
+} as const;
+
 export interface CashOutflow {
+  kind: keyof typeof movementLabels;
+  supplier_id: string;
   description: string | null;
   amount: string;
 }
 
 export interface ClosingFormDefaults {
+  opening_cash: string;
+  pos_total: string;
+  counted_cash: string;
+  difference_reason: string;
+  revision: number;
   operation_date: string;
   reported_sales_total: string;
   pedidos_ya_total: string;
@@ -53,12 +69,17 @@ export interface ClosingFormDefaults {
 export interface ClosingTotalsInput {
   pedidosYaTotal: string;
   cashTotal: string;
+  openingCash: string;
+  posTotal: string | null;
+  countedCash: string | null;
   channelPayments: readonly Pick<ClosingPayment, "amount">[];
   cashOutflows: readonly Pick<CashOutflow, "amount">[];
   tipsTotal: string;
 }
 
 export interface ClosingTotals {
+  salesDifference: string | null;
+  cashDifference: string | null;
   reportedSalesTotal: string;
   bankTotal: string;
   cashTotal: string;
@@ -70,6 +91,11 @@ export interface ClosingTotals {
 
 export function collectClosingFormFields(fields: Record<string, string>) {
   return {
+    opening_cash: fields.opening_cash ?? "",
+    pos_total: fields.pos_total ?? "",
+    counted_cash: fields.counted_cash ?? "",
+    difference_reason: fields.difference_reason ?? "",
+    revision: fields.revision ?? "",
     action: fields.action ?? "",
     operation_date: fields.operation_date ?? "",
     pedidos_ya_total: fields.pedidos_ya_total ?? "",
@@ -80,11 +106,12 @@ export function collectClosingFormFields(fields: Record<string, string>) {
       closingPaymentChannels.map((paymentChannel) => ({
         payment_type: paymentType,
         payment_channel: paymentChannel,
-        amount:
-          fields[`payment_${paymentType}_${paymentChannel}`] ?? "",
+        amount: fields[`payment_${paymentType}_${paymentChannel}`] ?? "",
       })),
     ),
     cash_outflows: Array.from({ length: cashOutflowSlots }, (_, index) => ({
+      kind: fields[`cash_outflow_${index + 1}_kind`] ?? "other",
+      supplier_id: fields[`cash_outflow_${index + 1}_supplier`] ?? "",
       description: fields[`cash_outflow_${index + 1}_description`] ?? "",
       amount: fields[`cash_outflow_${index + 1}_amount`] ?? "",
     })),
@@ -100,8 +127,7 @@ function parseCents(value: string): bigint | null {
   }
 
   return (
-    BigInt(match[1]) * BigInt(100) +
-    BigInt((match[2] ?? "").padEnd(2, "0"))
+    BigInt(match[1]) * BigInt(100) + BigInt((match[2] ?? "").padEnd(2, "0"))
   );
 }
 
@@ -148,17 +174,30 @@ export function calculateClosingTotals(
     (total, amount) => total + amount,
     BigInt(0),
   );
-  const netCash = cash - cashOutflowTotal;
+  const opening = parseCents(input.openingCash);
+  const pos = input.posTotal ? parseCents(input.posTotal) : null;
+  const counted = input.countedCash ? parseCents(input.countedCash) : null;
+  if (
+    opening === null ||
+    (input.posTotal && pos === null) ||
+    (input.countedCash && counted === null)
+  )
+    return null;
+  const netCash = opening + cash - cashOutflowTotal;
 
   if (netCash < BigInt(0)) {
     return null;
   }
 
   const grossReportedSales = cash + bankTotal + pedidosYa;
-  const reportedSales = netCash + bankTotal + pedidosYa;
+  const max = BigInt("999999999999");
+  if (grossReportedSales > max || netCash > max) return null;
 
   return {
-    reportedSalesTotal: centsToMoney(reportedSales),
+    reportedSalesTotal: centsToMoney(pos ?? grossReportedSales),
+    salesDifference:
+      pos === null ? null : centsToMoney(grossReportedSales - pos),
+    cashDifference: counted === null ? null : centsToMoney(counted - netCash),
     bankTotal: centsToMoney(bankTotal),
     cashTotal: centsToMoney(netCash),
     cashOutflowTotal: centsToMoney(cashOutflowTotal),
@@ -173,6 +212,11 @@ export function emptyClosingFormDefaults(
 ): ClosingFormDefaults {
   return {
     operation_date: operationDate,
+    opening_cash: "0.00",
+    counted_cash: "",
+    pos_total: "",
+    difference_reason: "",
+    revision: 0,
     reported_sales_total: "0.00",
     pedidos_ya_total: "0.00",
     cash_total: "0.00",
@@ -185,9 +229,27 @@ export function emptyClosingFormDefaults(
       })),
     ),
     cashOutflows: Array.from({ length: cashOutflowSlots }, () => ({
+      kind: "other" as const,
+      supplier_id: "",
       description: "",
       amount: "0.00",
     })),
     notes: "",
   };
+}
+
+export function hasDifference(
+  totals: Pick<ClosingTotals, "cashDifference" | "salesDifference">,
+) {
+  return [totals.salesDifference, totals.cashDifference].some(
+    (value) => value !== null && value !== "0.00",
+  );
+}
+
+export function differenceLabel(value: string | null) {
+  if (value === null) return "Sin verificar";
+  if (value === "0.00") return "Cuadrado · $0.00";
+  return value.startsWith("-")
+    ? "Faltante · $" + value.slice(1)
+    : "Sobrante · $" + value;
 }

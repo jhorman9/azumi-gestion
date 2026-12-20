@@ -6,10 +6,7 @@ import { hasPermission } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/finance/audit";
 import { formFields } from "@/lib/finance/form";
 import { getDbPool } from "@/lib/db";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
 import { expenseSchema } from "@/lib/validation/finance";
 
 interface ExpenseRow extends RowDataPacket {
@@ -37,7 +34,10 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   const actor = await getCurrentUser();
@@ -77,9 +77,9 @@ export async function POST(
 
     const [expenseRows] = await connection.execute<ExpenseRow[]>(
       `SELECT id, supplier_id, DATE_FORMAT(incurred_on, '%Y-%m-%d') AS incurred_on,
-              amount, payment_method, status
+              amount, payment_method, status, DATE_FORMAT(DATE_SUB(paid_at, INTERVAL 5 HOUR),'%Y-%m-%d') AS paid_on
        FROM expenses
-       WHERE id = ?
+       WHERE id = ? AND source_closing_id IS NULL
        FOR UPDATE`,
       [id],
     );
@@ -113,7 +113,7 @@ export async function POST(
 
     await connection.execute(
       `UPDATE expenses
-       SET supplier_id = ?, incurred_on = ?, amount = ?, payment_method = ?,
+       SET supplier_id = ?, incurred_on = ?, amount = ?, payment_method = ?, paid_at = ?,
            updated_at = UTC_TIMESTAMP(3)
        WHERE id = ?`,
       [
@@ -121,6 +121,7 @@ export async function POST(
         parsed.data.incurred_on,
         parsed.data.amount,
         parsed.data.payment_method,
+        parsed.data.paid_on + " 05:00:00",
         id,
       ],
     );
@@ -133,6 +134,7 @@ export async function POST(
       beforeData: {
         supplier_id: expense.supplier_id,
         incurred_on: expense.incurred_on,
+        paid_on: expense.paid_on,
         amount: expense.amount,
         payment_method: expense.payment_method,
       },

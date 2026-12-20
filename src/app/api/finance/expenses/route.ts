@@ -6,11 +6,8 @@ import { hasPermission } from "@/lib/auth/roles";
 import { writeAuditLog } from "@/lib/finance/audit";
 import { formFields } from "@/lib/finance/form";
 import { getDbPool } from "@/lib/db";
-import {
-  getSameOriginUrl,
-  hasSameOrigin,
-} from "@/lib/security/origin";
-import { expenseSchema } from "@/lib/validation/finance";
+import { getSameOriginUrl, hasSameOrigin } from "@/lib/security/origin";
+import { createExpenseSchema } from "@/lib/validation/finance";
 
 interface ActiveRow extends RowDataPacket {
   id: string | number;
@@ -25,7 +22,10 @@ function redirectToExpenses(request: Request, result: string) {
 
 export async function POST(request: Request) {
   if (!hasSameOrigin(request)) {
-    return NextResponse.json({ error: "Solicitud no válida." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Solicitud no válida." },
+      { status: 403 },
+    );
   }
 
   const actor = await getCurrentUser();
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     return redirectToExpenses(request, "error=invalid");
   }
 
-  const parsed = expenseSchema.safeParse(formFields(formData));
+  const parsed = createExpenseSchema.safeParse(formFields(formData));
 
   if (!parsed.success) {
     return redirectToExpenses(request, "error=invalid");
@@ -75,15 +75,17 @@ export async function POST(request: Request) {
 
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO expenses
-        (supplier_id, incurred_on, amount, payment_method, status, paid_at,
+        (supplier_id, incurred_on, amount, payment_method, status, paid_at, operation_key,
          voided_at, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'paid', UTC_TIMESTAMP(3), NULL, ?,
+       VALUES (?, ?, ?, ?, 'paid', ?, ?, NULL, ?,
          UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
       [
         parsed.data.supplier_id,
         parsed.data.incurred_on,
         parsed.data.amount,
         parsed.data.payment_method,
+        parsed.data.paid_on + " 05:00:00",
+        parsed.data.operation_key,
         actor.id,
       ],
     );
@@ -115,6 +117,9 @@ export async function POST(request: Request) {
       typeof error.code === "string"
         ? error.code
         : "UNKNOWN";
+    if (code === "ER_DUP_ENTRY") {
+      return redirectToExpenses(request, "error=repeated");
+    }
     console.error(`Expense creation failed (${code}).`);
     return redirectToExpenses(request, "error=failed");
   } finally {

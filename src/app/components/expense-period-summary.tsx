@@ -29,7 +29,7 @@ export function ExpensePeriodSummary({
         </Link>
       </div>
       <p className="expense-treatment-equation">
-        <span>Reporte Z neto de cierres: {formatMoney(salesTotal)}</span>
+        <span>Ventas de cierres: {formatMoney(salesTotal)}</span>
         <span aria-hidden="true">−</span>
         <span>Gastos pagados del período: {formatMoney(expenseIncurred)}</span>
         <span aria-hidden="true">=</span>
@@ -42,7 +42,7 @@ export function ExpensePeriodSummary({
         </strong>
         <p>
           Los gastos se registran por fecha del gasto y no reducen ningún cierre
-          diario. Si el resultado es negativo, refleja una pérdida del período.
+          diario. El resultado es parcial y excluye los pagos de nómina y facturas.
         </p>
       </div>
     </section>

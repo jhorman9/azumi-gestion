@@ -70,6 +70,7 @@ function errorMessage(code?: string): string | undefined {
     locked: "La factura está anulada y no acepta pagos.",
     overpayment: "El pago supera el saldo pendiente.",
     "has-payments": "No se puede anular una factura que ya tiene pagos.",
+    repeated: "Este formulario ya se procesó. Revisa el historial antes de registrar otro pago.",
     failed: "No fue posible guardar los cambios.",
   };
   return messages[code] ?? "Ocurrió un error.";
@@ -127,7 +128,7 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
       [pageSize, billOffset],
     ),
     pool.execute<PaymentRow[]>(
-      `SELECT DATE_FORMAT(bp.paid_at, '%Y-%m-%d %H:%i:%s') AS paid_at_utc,
+      `SELECT DATE_FORMAT(DATE_SUB(bp.paid_at,INTERVAL 5 HOUR), '%Y-%m-%d') AS paid_at_utc,
               s.legal_name AS supplier_name, b.invoice_reference,
               bp.amount, bp.payment_method, bp.reference
        FROM bill_payments bp
@@ -159,7 +160,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
             <p className="eyebrow">Finanzas</p>
             <h1>Cuentas por pagar</h1>
           </div>
-          <p>La factura registra una obligación; sus pagos reducen el saldo y no duplican gastos.</p>
+          <p>
+            La factura registra una obligación; sus pagos reducen el saldo y no
+            duplican gastos.
+          </p>
         </div>
         {params.created ? (
           <p className="success-message" role="status">
@@ -199,13 +203,20 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
               <a href="/dashboard/suppliers">Proveedores</a>.
             </p>
           ) : (
-            <form action="/api/finance/bills" method="post" className="finance-form">
+            <form
+              action="/api/finance/bills"
+              method="post"
+              className="finance-form"
+            >
               <div className="form-grid">
                 <label>
                   Proveedor
                   <select name="supplier_id" required>
                     {supplierRows.map((supplier) => (
-                      <option key={String(supplier.id)} value={String(supplier.id)}>
+                      <option
+                        key={String(supplier.id)}
+                        value={String(supplier.id)}
+                      >
                         {supplier.legal_name}
                       </option>
                     ))}
@@ -289,158 +300,176 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
             <p className="empty-state">Todavía no hay facturas.</p>
           ) : (
             <div className="bill-list">
-                  {bills.map((bill) => {
-                    const balanceCents = moneyToCents(bill.balance);
-                    const isOverdue =
-                      bill.status === "open" &&
-                      balanceCents > BigInt(0) &&
-                      Boolean(bill.due_date && bill.due_date < today);
-                    const label =
-                      bill.status === "void"
-                        ? "Anulada"
-                        : balanceCents === BigInt(0)
-                          ? "Pagada"
-                          : isOverdue
-                            ? "Vencida"
-                            : moneyToCents(bill.paid_total) > BigInt(0)
-                              ? "Pago parcial"
-                              : "Pendiente";
-                    const statusClass =
-                      bill.status === "void"
-                        ? "void"
-                        : balanceCents === BigInt(0)
-                          ? "paid"
-                          : isOverdue
-                            ? "overdue"
-                            : moneyToCents(bill.paid_total) > BigInt(0)
-                              ? "partial"
-                              : "pending";
+              {bills.map((bill) => {
+                const balanceCents = moneyToCents(bill.balance);
+                const isOverdue =
+                  bill.status === "open" &&
+                  balanceCents > BigInt(0) &&
+                  Boolean(bill.due_date && bill.due_date < today);
+                const label =
+                  bill.status === "void"
+                    ? "Anulada"
+                    : balanceCents === BigInt(0)
+                      ? "Pagada"
+                      : isOverdue
+                        ? "Vencida"
+                        : moneyToCents(bill.paid_total) > BigInt(0)
+                          ? "Pago parcial"
+                          : "Pendiente";
+                const statusClass =
+                  bill.status === "void"
+                    ? "void"
+                    : balanceCents === BigInt(0)
+                      ? "paid"
+                      : isOverdue
+                        ? "overdue"
+                        : moneyToCents(bill.paid_total) > BigInt(0)
+                          ? "partial"
+                          : "pending";
 
-                    return (
-                      <article className="bill-card" key={String(bill.id)}>
-                        <div className="bill-card-header">
-                          <div>
-                            <p className="eyebrow">Proveedor</p>
-                            <h3>{bill.supplier_name}</h3>
-                            <p className="bill-reference">
-                              Factura: {bill.invoice_reference ?? "Sin referencia"}
-                            </p>
-                          </div>
-                          <span className={`bill-status bill-status-${statusClass}`}>
-                            {label}
-                          </span>
+                return (
+                  <article className="bill-card" key={String(bill.id)}>
+                    <div className="bill-card-header">
+                      <div>
+                        <p className="eyebrow">Proveedor</p>
+                        <h3>{bill.supplier_name}</h3>
+                        <p className="bill-reference">
+                          Factura: {bill.invoice_reference ?? "Sin referencia"}
+                        </p>
+                      </div>
+                      <span
+                        className={`bill-status bill-status-${statusClass}`}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                    <div className="bill-summary-grid">
+                      <div>
+                        <span>Emisión</span>
+                        <strong>{bill.issue_date}</strong>
+                      </div>
+                      <div>
+                        <span>Vencimiento</span>
+                        <strong>{bill.due_date ?? "No indicado"}</strong>
+                      </div>
+                      <div>
+                        <span>Total de factura</span>
+                        <strong>{formatMoney(bill.amount)}</strong>
+                      </div>
+                      <div>
+                        <span>Pagado</span>
+                        <strong>{formatMoney(bill.paid_total)}</strong>
+                      </div>
+                      <div className="bill-balance">
+                        <span>Saldo pendiente</span>
+                        <strong>{formatMoney(bill.balance)}</strong>
+                      </div>
+                    </div>
+                    {bill.status === "open" && balanceCents > BigInt(0) ? (
+                      <div className="bill-payment-panel">
+                        <div>
+                          <h4>Registrar un pago</h4>
+                          <p>
+                            Indica cuánto pagaste, cómo lo pagaste y agrega una
+                            referencia si tienes comprobante.
+                          </p>
                         </div>
-                        <div className="bill-summary-grid">
-                          <div>
-                            <span>Emisión</span>
-                            <strong>{bill.issue_date}</strong>
-                          </div>
-                          <div>
-                            <span>Vencimiento</span>
-                            <strong>{bill.due_date ?? "No indicado"}</strong>
-                          </div>
-                          <div>
-                            <span>Total de factura</span>
-                            <strong>{formatMoney(bill.amount)}</strong>
-                          </div>
-                          <div>
-                            <span>Pagado</span>
-                            <strong>{formatMoney(bill.paid_total)}</strong>
-                          </div>
-                          <div className="bill-balance">
-                            <span>Saldo pendiente</span>
-                            <strong>{formatMoney(bill.balance)}</strong>
-                          </div>
-                        </div>
-                        {bill.status === "open" &&
-                        balanceCents > BigInt(0) ? (
-                          <div className="bill-payment-panel">
-                            <div>
-                              <h4>Registrar un pago</h4>
-                              <p>
-                                Indica cuánto pagaste, cómo lo pagaste y agrega
-                                una referencia si tienes comprobante.
-                              </p>
-                            </div>
-                            <form
-                              action={`/api/finance/bills/${encodeURIComponent(String(bill.id))}/payments`}
-                              className="bill-payment-form"
-                              method="post"
+                        <form
+                          action={`/api/finance/bills/${encodeURIComponent(String(bill.id))}/payments`}
+                          className="bill-payment-form"
+                          method="post"
+                        >
+                          <input
+                            name="operation_key"
+                            type="hidden"
+                            value={crypto.randomUUID()}
+                          />
+                          <label>
+                            Fecha de pago
+                            <input
+                              type="date"
+                              name="paid_on"
+                              defaultValue={today}
+                              max={today}
+                              required
+                            />
+                          </label>
+                          <label>
+                            Importe de este pago
+                            <input
+                              aria-describedby={`bill-payment-amount-${bill.id}`}
+                              max={bill.balance}
+                              min="0.01"
+                              name="amount"
+                              placeholder="0.00"
+                              required
+                              step="0.01"
+                              type="number"
+                            />
+                            <small
+                              className="field-hint"
+                              id={`bill-payment-amount-${bill.id}`}
                             >
-                              <label>
-                                Importe de este pago
-                                <input
-                                  aria-describedby={`bill-payment-amount-${bill.id}`}
-                                  max={bill.balance}
-                                  min="0.01"
-                                  name="amount"
-                                  placeholder="0.00"
-                                  required
-                                  step="0.01"
-                                  type="number"
-                                />
-                                <small
-                                  className="field-hint"
-                                  id={`bill-payment-amount-${bill.id}`}
-                                >
-                                  Máximo disponible: {formatMoney(bill.balance)}.
-                                </small>
-                              </label>
-                              <label>
-                                Método de pago
-                                <select name="payment_method" required>
-                                  {Object.entries(paymentMethodLabels).map(
-                                    ([value, text]) => (
-                                      <option key={value} value={value}>
-                                        {text}
-                                      </option>
-                                    ),
-                                  )}
-                                </select>
-                                <small className="field-hint">
-                                  Selecciona cómo se realizó el pago.
-                                </small>
-                              </label>
-                              <label>
-                                Referencia o comprobante (opcional)
-                                <input
-                                  maxLength={120}
-                                  name="reference"
-                                  placeholder="N.º de transferencia o recibo"
-                                />
-                                <small className="field-hint">
-                                  Déjalo vacío si no tienes un número de
-                                  referencia.
-                                </small>
-                              </label>
-                              <div className="bill-payment-actions">
-                                <button type="submit">Registrar pago</button>
-                              </div>
-                            </form>
+                              Máximo disponible: {formatMoney(bill.balance)}.
+                            </small>
+                          </label>
+                          <label>
+                            Método de pago
+                            <select name="payment_method" required>
+                              {Object.entries(paymentMethodLabels).map(
+                                ([value, text]) => (
+                                  <option key={value} value={value}>
+                                    {text}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                            <small className="field-hint">
+                              Selecciona cómo se realizó el pago.
+                            </small>
+                          </label>
+                          <label>
+                            Referencia o comprobante (opcional)
+                            <input
+                              maxLength={120}
+                              name="reference"
+                              placeholder="N.º de transferencia o recibo"
+                            />
+                            <small className="field-hint">
+                              Déjalo vacío si no tienes un número de referencia.
+                            </small>
+                          </label>
+                          <div className="bill-payment-actions">
+                            <button type="submit">Registrar pago</button>
                           </div>
-                        ) : null}
-                        {bill.status === "open" ? (
-                          <div className="bill-management-actions">
-                            {moneyToCents(bill.paid_total) === BigInt(0) ? (
-                              <BillVoidConfirmation
-                                actionUrl={`/api/finance/bills/${encodeURIComponent(String(bill.id))}/status`}
-                                billId={String(bill.id)}
-                              />
-                            ) : (
-                              <span className="bill-void-note">
-                                No se puede anular: la factura ya tiene pagos
-                                registrados.
-                              </span>
-                            )}
-                          </div>
-                        ) : null}
-                      </article>
-                    );
-                  })}
+                        </form>
+                      </div>
+                    ) : null}
+                    {bill.status === "open" ? (
+                      <div className="bill-management-actions">
+                        {moneyToCents(bill.paid_total) === BigInt(0) ? (
+                          <BillVoidConfirmation
+                            actionUrl={`/api/finance/bills/${encodeURIComponent(String(bill.id))}/status`}
+                            billId={String(bill.id)}
+                          />
+                        ) : (
+                          <span className="bill-void-note">
+                            No se puede anular: la factura ya tiene pagos
+                            registrados.
+                          </span>
+                        )}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           )}
           {billTotal > 0 ? (
-            <nav aria-label="Paginación de facturas" className="reports-pagination">
+            <nav
+              aria-label="Paginación de facturas"
+              className="reports-pagination"
+            >
               <span>
                 {billOffset + 1}–{Math.min(billOffset + pageSize, billTotal)} de{" "}
                 {billTotal} facturas
@@ -454,7 +483,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
                     Anterior
                   </Link>
                 ) : (
-                  <span aria-disabled="true" className="reports-pagination-disabled">
+                  <span
+                    aria-disabled="true"
+                    className="reports-pagination-disabled"
+                  >
                     Anterior
                   </span>
                 )}
@@ -469,7 +501,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
                     Siguiente
                   </Link>
                 ) : (
-                  <span aria-disabled="true" className="reports-pagination-disabled">
+                  <span
+                    aria-disabled="true"
+                    className="reports-pagination-disabled"
+                  >
                     Siguiente
                   </span>
                 )}
@@ -495,7 +530,7 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">Fecha y hora (UTC)</th>
+                    <th scope="col">Fecha de pago</th>
                     <th scope="col">Proveedor</th>
                     <th scope="col">Factura</th>
                     <th scope="col">Importe</th>
@@ -519,7 +554,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
             </div>
           )}
           {paymentTotal > 0 ? (
-            <nav aria-label="Paginación de pagos" className="reports-pagination">
+            <nav
+              aria-label="Paginación de pagos"
+              className="reports-pagination"
+            >
               <span>
                 {paymentOffset + 1}–
                 {Math.min(paymentOffset + pageSize, paymentTotal)} de{" "}
@@ -534,7 +572,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
                     Anterior
                   </Link>
                 ) : (
-                  <span aria-disabled="true" className="reports-pagination-disabled">
+                  <span
+                    aria-disabled="true"
+                    className="reports-pagination-disabled"
+                  >
                     Anterior
                   </span>
                 )}
@@ -549,7 +590,10 @@ export default async function BillsPage({ searchParams }: BillsPageProps) {
                     Siguiente
                   </Link>
                 ) : (
-                  <span aria-disabled="true" className="reports-pagination-disabled">
+                  <span
+                    aria-disabled="true"
+                    className="reports-pagination-disabled"
+                  >
                     Siguiente
                   </span>
                 )}

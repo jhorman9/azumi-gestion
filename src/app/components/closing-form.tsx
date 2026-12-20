@@ -1,13 +1,11 @@
 "use client";
 
-import {
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   calculateClosingTotals,
+  movementLabels,
+  differenceLabel,
+  hasDifference,
   collectClosingFormFields,
   closingPaymentChannelLabels,
   closingPaymentChannels,
@@ -19,6 +17,8 @@ import { formatMoney } from "@/lib/finance/money";
 import { closingFormSchema } from "@/lib/validation/finance";
 
 interface ClosingFormProps {
+  suppliers: { id: string; name: string; active: boolean }[];
+  canApprove: boolean;
   actionUrl: string;
   initial: ClosingFormDefaults;
   isDraft: boolean;
@@ -26,19 +26,25 @@ interface ClosingFormProps {
 }
 
 const submissionErrorMessages: Record<string, string> = {
+  stale:
+    "El cierre cambió mientras lo editabas. Recarga y revisa los cambios antes de guardar.",
+  review: "Guarda el borrador para que un administrador revise la diferencia.",
   invalid: "Revisa los datos del cierre.",
   duplicate: "Ya existe un cierre para esa fecha.",
   locked: "El estado del cierre cambió. Recarga la página para continuar.",
   "outflow-exceeds-cash":
-    "Las salidas de caja no pueden superar el efectivo contado.",
+    "Las salidas de caja no pueden superar el efectivo disponible.",
   "outflow-invalid":
-    "Completa cada salida y verifica que su suma no supere el efectivo contado.",
+    "Completa cada salida y verifica que su suma no supere el efectivo disponible.",
   "not-found": "No se encontró el cierre.",
   failed: "No fue posible guardar los cambios.",
 };
 
 function initialTotals(initial: ClosingFormDefaults) {
   return calculateClosingTotals({
+    openingCash: initial.opening_cash,
+    posTotal: initial.pos_total,
+    countedCash: initial.counted_cash,
     pedidosYaTotal: initial.pedidos_ya_total,
     cashTotal: initial.cash_total,
     channelPayments: initial.channelPayments,
@@ -49,6 +55,8 @@ function initialTotals(initial: ClosingFormDefaults) {
 
 export function ClosingForm({
   actionUrl,
+  suppliers,
+  canApprove,
   initial,
   isDraft,
   showCorrectionReason = false,
@@ -76,6 +84,9 @@ export function ClosingForm({
     const values = collectClosingFormFields(fields);
     setTotals(
       calculateClosingTotals({
+        openingCash: values.opening_cash,
+        posTotal: values.pos_total,
+        countedCash: values.counted_cash,
         pedidosYaTotal: values.pedidos_ya_total,
         cashTotal: values.cash_total,
         channelPayments: values.channel_payments,
@@ -144,9 +155,7 @@ export function ClosingForm({
         if (error) {
           const dateInput =
             error === "duplicate"
-              ? form.querySelector<HTMLInputElement>(
-                  '[name="operation_date"]',
-                )
+              ? form.querySelector<HTMLInputElement>('[name="operation_date"]')
               : null;
           showSubmitError(
             submissionErrorMessages[error] ??
@@ -249,12 +258,16 @@ export function ClosingForm({
         onChange={updateTotals}
         onSubmit={validateBeforeSubmit}
       >
+        <input type="hidden" name="revision" value={initial.revision} />
         <section className="closing-section">
           <div className="closing-section-heading">
             <span className="closing-step">1</span>
             <div>
-              <h3>Datos del día</h3>
-              <p>Indica la fecha de operación y los importes principales.</p>
+              <h3>Apertura y ventas</h3>
+              <p>
+                Al abrir, indica la fecha y el fondo inicial. Guarda el borrador
+                y continúa desde el historial durante el día.
+              </p>
             </div>
           </div>
           <div className="form-grid">
@@ -269,6 +282,34 @@ export function ClosingForm({
               />
               <small className="field-hint">
                 Selecciona el día al que corresponden estos datos.
+              </small>
+            </label>
+            <label>
+              Fondo inicial
+              <input
+                type="number"
+                name="opening_cash"
+                min="0"
+                step="0.01"
+                defaultValue={initial.opening_cash}
+                required
+              />
+              <small className="field-hint">
+                Dinero para cambio. Se excluye de las ventas.
+              </small>
+            </label>
+            <label>
+              Reporte Z original del POS
+              <input
+                type="number"
+                name="pos_total"
+                min="0"
+                step="0.01"
+                placeholder="Pendiente de cierre"
+                defaultValue={initial.pos_total}
+              />
+              <small className="field-hint">
+                Incluye todos los canales una sola vez. Excluye propinas.
               </small>
             </label>
             <label>
@@ -288,7 +329,7 @@ export function ClosingForm({
               </small>
             </label>
             <label>
-              Efectivo contado (antes de salidas)
+              Ventas en efectivo según el POS
               <input
                 defaultValue={initial.cash_total}
                 inputMode="decimal"
@@ -300,7 +341,7 @@ export function ClosingForm({
                 type="number"
               />
               <small className="field-hint">
-                Ingresa el efectivo físico antes de registrar las salidas.
+                Excluye el fondo inicial. Usa el importe antes de salidas.
               </small>
             </label>
           </div>
@@ -350,13 +391,46 @@ export function ClosingForm({
             Salidas de caja
           </legend>
           <p className="form-hint">
-            Registra cada salida que se descuenta del efectivo y del Reporte Z.
-            No crea un gasto de proveedor automáticamente.
+            Los gastos de proveedor se registran automáticamente al confirmar.
+            No vuelvas a ingresarlos en Gastos. Las demás salidas solo reducen
+            la caja.
           </p>
           <div className="closing-outflow-grid">
             {initial.cashOutflows.map((outflow, index) => (
               <article className="closing-outflow-card" key={index}>
                 <h4>Salida {index + 1}</h4>
+                <label>
+                  Tipo
+                  <select
+                    name={`cash_outflow_${index + 1}_kind`}
+                    defaultValue={outflow.kind}
+                  >
+                    {Object.entries(movementLabels).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Proveedor del gasto
+                  <select
+                    name={`cash_outflow_${index + 1}_supplier`}
+                    defaultValue={outflow.supplier_id}
+                  >
+                    <option value="">Sin proveedor</option>
+                    {suppliers
+                      .filter(
+                        (item) =>
+                          item.active || item.id === outflow.supplier_id,
+                      )
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
                 <label>
                   Descripción
                   <input
@@ -414,12 +488,9 @@ export function ClosingForm({
             <p>Se actualiza mientras completas el cierre.</p>
           </div>
           <article>
-            <h4>Ventas del Reporte Z</h4>
-            <p>{totals ? formatMoney(totals.reportedSalesTotal) : "—"}</p>
-            <span>
-              Efectivo neto + banco + Pedidos Ya; los gastos se descuentan del
-              saldo del período
-            </span>
+            <h4>Total por métodos de pago</h4>
+            <p>{totals ? formatMoney(totals.grossReportedSalesTotal) : "—"}</p>
+            <span>Ventas en efectivo + banco + Pedidos Ya</span>
           </article>
           <article>
             <h4>Pagos bancarios</h4>
@@ -427,14 +498,14 @@ export function ClosingForm({
             <span>Suma del desglose por canal</span>
           </article>
           <article>
-            <h4>Efectivo neto</h4>
+            <h4>Efectivo esperado</h4>
             <p>{totals ? formatMoney(totals.cashTotal) : "—"}</p>
-            <span>Contado menos las salidas de caja</span>
+            <span>Fondo inicial + ventas en efectivo − salidas</span>
           </article>
           <article>
             <h4>Salidas de caja</h4>
             <p>{totals ? formatMoney(totals.cashOutflowTotal) : "—"}</p>
-            <span>Se descuentan del efectivo y del Reporte Z</span>
+            <span>Solo reducen el efectivo</span>
           </article>
           <article>
             <h4>Propinas</h4>
@@ -442,10 +513,54 @@ export function ClosingForm({
             <span>Informadas aparte; no afectan las ventas</span>
           </article>
         </section>
+        <section className="closing-section">
+          <h3>Arqueo y conciliación</h3>
+          <label>
+            Efectivo físico contado al cierre
+            <input
+              name="counted_cash"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={initial.counted_cash}
+              placeholder="Pendiente de conteo"
+            />
+            <small className="field-hint">
+              Incluye el fondo y separa las propinas antes de contar.
+            </small>
+          </label>
+          {totals && (
+            <div aria-live="polite" className="closing-totals">
+              <article>
+                <h4>Cobros frente al POS</h4>
+                <p>{differenceLabel(totals.salesDifference)}</p>
+              </article>
+              <article>
+                <h4>Conteo frente a caja esperada</h4>
+                <p>{differenceLabel(totals.cashDifference)}</p>
+              </article>
+            </div>
+          )}
+          {totals && hasDifference(totals) && (
+            <p className="form-error">
+              Hay diferencias. Justifícalas y guarda para revisión. Solo un
+              administrador puede confirmar el descuadre.
+            </p>
+          )}
+          <label>
+            Justificación de diferencias
+            <textarea
+              name="difference_reason"
+              maxLength={500}
+              rows={2}
+              defaultValue={initial.difference_reason}
+            />
+          </label>
+        </section>
         {!totals ? (
           <p className="closing-totals-warning">
             El resumen aparecerá cuando los importes sean válidos y las salidas
-            no superen el efectivo contado.
+            no superen el efectivo disponible.
           </p>
         ) : null}
         <label>
@@ -482,16 +597,27 @@ export function ClosingForm({
                 value="save"
                 disabled={isSubmitting}
               >
-                {isSubmitting ? "Guardando…" : "Guardar borrador"}
+                {isSubmitting
+                  ? "Guardando…"
+                  : totals && hasDifference(totals)
+                    ? "Guardar para revisión"
+                    : "Guardar apertura o borrador"}
               </button>
               <button
                 className="button-secondary"
                 name="action"
                 type="submit"
                 value="confirm"
-                disabled={isSubmitting}
+                disabled={
+                  isSubmitting ||
+                  Boolean(!canApprove && totals && hasDifference(totals))
+                }
               >
-                {isSubmitting ? "Guardando…" : "Confirmar cierre"}
+                {isSubmitting
+                  ? "Guardando…"
+                  : totals && hasDifference(totals)
+                    ? "Aprobar diferencia y confirmar"
+                    : "Confirmar cierre"}
               </button>
             </>
           ) : (

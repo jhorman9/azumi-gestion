@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useSyncExternalStore, useState, type FormEvent } from "react";
 import {
   PayrollBuilder,
   type PayrollEmployeeOption,
 } from "@/app/components/payroll-builder";
+
+const subscribe = () => () => {};
 
 export function PayrollEmployeesManager({
   initialEmployees,
@@ -21,11 +23,7 @@ export function PayrollEmployeesManager({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   if (!mounted) {
     return (
