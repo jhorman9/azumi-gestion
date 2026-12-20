@@ -1,0 +1,31 @@
+button.trigger {
+  background: transparent;
+  border: 0;
+  width: 100%;
+  justify-content: flex-start;
+  box-shadow: none;
+}
+button.trigger:hover {
+  background: #ffffff14;
+  color: white;
+}
+dialog.panel {
+  margin: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin: 0;
+}
+.panel label {
+  display: grid;
+  gap: 0.4rem;
+}
+.panel :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
