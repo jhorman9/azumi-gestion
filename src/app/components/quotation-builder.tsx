@@ -424,6 +424,7 @@ export function QuotationBuilder() {
               className="quotation-brand-logo"
               height={100}
               src="/logo.png"
+              unoptimized
               width={120}
             />
             <h2>RESTAURANTE AZUMI BISTRO INC</h2>
