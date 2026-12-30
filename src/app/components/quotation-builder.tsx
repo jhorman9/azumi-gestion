@@ -84,6 +84,36 @@ async function allocateQuoteNumber(): Promise<QuoteNumberResponse> {
   return payload;
 }
 
+// The hosting CDN may negotiate WebP even for a .png URL. React PDF
+// requires PNG or JPEG bytes, so normalize the browser-decoded logo first.
+async function loadPdfLogo(): Promise<string> {
+  const logo = new window.Image();
+  logo.src = "/logo.png";
+
+  try {
+    await logo.decode();
+    if (!logo.naturalWidth || !logo.naturalHeight) {
+      throw new Error("Imagen vacía.");
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = logo.naturalWidth;
+    canvas.height = logo.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("No se pudo crear el lienzo.");
+    }
+    context.drawImage(logo, 0, 0);
+    const png = canvas.toDataURL("image/png");
+    if (!png.startsWith("data:image/png;base64,")) {
+      throw new Error("Formato de imagen no válido.");
+    }
+    return png;
+  } catch {
+    throw new Error("No se pudo preparar el logo de Azumi para el PDF.");
+  }
+}
+
 function formatBusinessDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return "—";
@@ -179,16 +209,17 @@ export function QuotationBuilder() {
     setDownloadMessage("");
     setIsGeneratingPdf(true);
     try {
-      const [{ pdf }, { QuotationPdfDocument }] = await Promise.all([
+      const [{ pdf }, { QuotationPdfDocument }, logoSrc] = await Promise.all([
         import("@react-pdf/renderer"),
         import("./quotation-pdf-document"),
+        loadPdfLogo(),
       ]);
       const blob = await pdf(
         <QuotationPdfDocument
           client={client}
           lineTotals={totals.lineTotals}
           lines={lines}
-          logoSrc={new URL("/logo.png", window.location.origin).href}
+          logoSrc={logoSrc}
           quoteDate={quoteDate}
           quoteNumber={quoteNumber}
           subtotal={totals.subtotal}
